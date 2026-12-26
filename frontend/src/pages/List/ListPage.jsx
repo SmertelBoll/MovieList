@@ -1,43 +1,17 @@
-import { Box, Chip, Typography } from '@mui/material'
+import { Box } from '@mui/material'
+import FlagIcon from '@mui/icons-material/Flag'
+import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import { useMemo } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useSearchParams } from 'react-router-dom'
 import CenteredState from '../../components/CenteredState'
 import GeneralItemList from '../../components/GereralItemList/GeneralItemList'
+import { StatusDot } from '../../components/StatusMenu'
 import useStatusOrder from '../../hooks/useStatusOrder'
 import { selectIsAuth } from '../../redux/slices/AuthSlice'
 import { NO_TAG, setCustomTypes } from '../../redux/slices/ConfigSlice'
-import { getStatusChipSx, getStatusLabel } from '../../utils/status'
-
-const toggle = (list, value) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value])
-
-function FilterChip({ label, count, selected, selectedSx, onClick }) {
-    const colors = selected
-        ? { border: '1px solid transparent', ...selectedSx }
-        : { bgcolor: 'transparent', color: 'text.main', border: '1px solid', borderColor: 'text.secondary' }
-    return (
-        <Chip
-            label={`${label} · ${count}`}
-            onClick={onClick}
-            aria-pressed={selected}
-            sx={{
-                ...colors,
-                // MUI substitutes its own background on hover and focus
-                '&.MuiChip-clickable:hover, &.MuiChip-clickable.Mui-focusVisible': { bgcolor: colors.bgcolor },
-                '@media (hover: hover) and (pointer: fine)': { '&.MuiChip-clickable:hover': { opacity: 0.8 } },
-            }}
-        />
-    )
-}
-
-function FilterRow({ title, children }) {
-    return (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-            <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 48 }}>{title}</Typography>
-            {children}
-        </Box>
-    )
-}
+import { getStatusLabel } from '../../utils/status'
+import FilterSelect from './FilterSelect'
 
 // Everything the user saved, filtered by status and/or tag. Statuses live in the URL, tags are shared with the filter in
 // the header.
@@ -63,7 +37,7 @@ function ListPage() {
         setSearchParams(params, { replace: true })
     }
 
-    // Each row counts with the other row's filter applied, so a number is what a click on the chip gives.
+    // Each filter counts with the other one applied, so a number is what choosing only that option gives.
     const { byStatus, byTag } = useMemo(() => {
         const counts = { byStatus: {}, byTag: {} }
         for (const [key, copies] of Object.entries(savedIndex)) {
@@ -86,32 +60,33 @@ function ListPage() {
     }
 
     const filters = (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-            <FilterRow title="Status">
-                {statusOrder.map((status) => (
-                    <FilterChip
-                        key={status}
-                        label={getStatusLabel(status)}
-                        count={byStatus[status] || 0}
-                        selected={statuses.includes(status)}
-                        selectedSx={getStatusChipSx(status)}
-                        onClick={() => setStatuses(toggle(statuses, status))}
-                    />
-                ))}
-            </FilterRow>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr) minmax(0, 1fr)', sm: '240px 240px' }, gap: { xs: 1, sm: 2 } }}>
+            <FilterSelect
+                title="Status"
+                allLabel="All statuses"
+                Icon={FlagIcon}
+                selected={statuses}
+                onChange={setStatuses}
+                options={statusOrder.map((status) => ({
+                    value: status,
+                    label: getStatusLabel(status),
+                    count: byStatus[status] || 0,
+                    icon: <StatusDot status={status} />,
+                }))}
+            />
             {userTags.length > 0 && (
-                <FilterRow title="Tags">
-                    {[...userTags, NO_TAG].map((tag) => (
-                        <FilterChip
-                            key={tag}
-                            label={tag === NO_TAG ? 'No tag' : tag}
-                            count={byTag[tag] || 0}
-                            selected={customTypes.includes(tag)}
-                            selectedSx={{ bgcolor: 'yellow.main', color: 'yellow.contrastText' }}
-                            onClick={() => dispatch(setCustomTypes(toggle(customTypes, tag)))}
-                        />
-                    ))}
-                </FilterRow>
+                <FilterSelect
+                    title="Tags"
+                    allLabel="All tags"
+                    Icon={LocalOfferIcon}
+                    selected={customTypes}
+                    onChange={(tags) => dispatch(setCustomTypes(tags))}
+                    options={[...userTags, NO_TAG].map((tag) => ({
+                        value: tag,
+                        label: tag === NO_TAG ? 'No tag' : tag,
+                        count: byTag[tag] || 0,
+                    }))}
+                />
             )}
         </Box>
     )

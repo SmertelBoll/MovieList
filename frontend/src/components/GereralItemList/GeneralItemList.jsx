@@ -541,7 +541,7 @@ function GeneralItemList({
                     {/* Bottom of the list: spinner or "Give more". Not rendered when empty, otherwise its gap/margin would make the bottom look too big. */}
                     {!isLoadedItems
                         ? <Box width="100%" textAlign="center">
-                            <CircularProgress color="text.main" />
+                            <CircularProgress sx={{ color: "text.main" }} />
                         </Box>
                         : (totalPages > loadedPage.current || displayedItems < items.length) && items.length > 0
                             ? <Box display="flex" justifyContent="center" >
