@@ -1,5 +1,5 @@
 import { Box, CircularProgress, debounce, Grid2, Tooltip, Typography } from '@mui/material'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { setViewMode, setCustomTypes } from '../../redux/slices/ConfigSlice'
 import { getTmdbLanguage } from '../../utils/languages'
@@ -13,10 +13,11 @@ import instance from '../../axios';
 import { alertError } from '../../alerts';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import MainButton from '../Buttons/MainButton';
+import { tmdbGet } from '../../utils/tmdbApi';
+import { savedKey } from '../../redux/slices/SavedSlice';
 import ItemSaveDialog from '../ItemSaveDialog/ItemSaveDialog';
 import Sort from '../Sorting/Sort';
 import { fetchSavedDoc } from '../../utils/savedItems';
-import { tmdbGet } from '../../utils/tmdbApi';
 
 
 const CATEGORIES_SORT_BY = {
@@ -66,19 +67,18 @@ const CATEGORIES_SORT_BY = {
 const LIMIT_ITEMS = 12;
 
 function GeneralItemList({
-    folders,
-    setFolders,
-    setIsGetFolders,
     dbType,
     urlParams = false,
     isPreperedData = false,
     preperedData = [],
     pageType = "NotFound",
     pageTitle = "Page don't have title",
-    titleAdornment = null,
+    // Shown under the title (My list: status and tag filters)
+    filters = null,
+    // My list: only these statuses. Items whose status changes on the page leave the list at once.
+    statuses = [],
     isSearch = false,
     isSort = false,
-    ...props
 }) {
     const { typeTMDB, customTypes, language, viewMode } = useSelector((state) => state.config);
     const dispatch = useDispatch();
@@ -86,6 +86,9 @@ function GeneralItemList({
     // Custom types apply only to mongo pages; ignored for tmdb.
     const effectiveCustomTypes = dbType === "mongo" ? customTypes : [];
     const customTypesKey = effectiveCustomTypes.join(",");
+    const statusesKey = statuses.join(",");
+    const savedIndex = useSelector((state) => state.saved.byKey);
+    const isSavedList = dbType === "mongo";
     const location = useLocation();
     const navigate = useNavigate();
     const navigationType = useNavigationType();
@@ -115,12 +118,15 @@ function GeneralItemList({
     // display step (20-40 from TMDB, 24 from mongo).
     const [page, setPage] = useState(0)
     const loadedPage = useRef(0)
+    // Grows on every filter change: answers to earlier requests are dropped
+    const requestId = useRef(0)
+    // requestId as of the last reset; the list loads only once the state has caught up with it
+    const [listVersion, setListVersion] = useState(0)
     const [totalPages, setTotalPages] = useState(1)
 
     const [isOpenDialogAdd, setIsOpenDialogAdd] = useState(false);
     const [isOpenDialogEdit, setIsOpenDialogEdit] = useState(false);
     const [isDeleteItem, setIsDeleteItem] = useState(false);
-    const [selectedFolder, setSelectedFolder] = useState({});
     const [selectedItem, setSelectedItem] = useState({});
 
     const [nameSortBy, setNameSortBy] = useState(
@@ -168,7 +174,7 @@ function GeneralItemList({
 
 
     // -- USE EFFECTS -- //
-    // Tags live in redux and are reset when leaving folder pages (TypeTMDBSelector), so restore them from the
+    // Tags live in redux and are reset when leaving My list (TypeTMDBSelector), so restore them from the
     // saved state on back navigation.
     useEffect(() => {
         if (dbType === "mongo" && Array.isArray(restored?.tags)) dispatch(setCustomTypes(restored.tags));
@@ -197,22 +203,20 @@ function GeneralItemList({
     }, [location.search, navigate]);
 
     useEffect(() => {
+        requestId.current += 1
+        setListVersion(requestId.current)
         setIsLoadedItems(false)
         setItems([])
         setDisplayedItems(0)
         setTotalPages(1)
-        setPage(0)
+        setPage(1)
         loadedPage.current = 0
         // tmdbLanguage resets the list too: titles and descriptions must be refetched.
-    }, [searchValue, nameSortBy, sortDirection, typeTMDB, customTypesKey, tmdbLanguage])
+    }, [searchValue, nameSortBy, sortDirection, typeTMDB, customTypesKey, statusesKey, tmdbLanguage])
 
     useEffect(() => {
+        if (listVersion !== requestId.current) return
         setIsLoadedItems(false);
-
-        if (page === 0) {
-            setPage(1)
-            return
-        }
 
         if (isPreperedData && page === 1) {
             let resData = preperedData.filter(el => ((el?.title || el?.name) || "").toLowerCase().includes((searchValue || "").toLowerCase()))
@@ -234,6 +238,8 @@ function GeneralItemList({
         }
 
         const serverPage = loadedPage.current + 1
+        const request = requestId.current
+        const isStale = () => request !== requestId.current
 
         if (dbType === "tmdb") {
             const endpoint = `/${searchValue.trim() === "" ? "discover" : "search"}`
@@ -261,6 +267,7 @@ function GeneralItemList({
                 )
             )
                 .then((responses) => {
+                    if (isStale()) return
                     let combinedResults = responses.flatMap(r => r.results);
                     combinedResults = sortItems(combinedResults, nameSortBy, sortDirection);
 
@@ -271,6 +278,7 @@ function GeneralItemList({
                     setIsLoadedItems(true);
                 })
                 .catch((err) => {
+                    if (isStale()) return
                     setItems([]);
                     setIsLoadedItems(true);
                     console.warn(err);
@@ -278,23 +286,28 @@ function GeneralItemList({
                 });
         }
         else if (dbType === "mongo") {
-            const endpoint = props.customEndpoint || process.env.REACT_APP_URL_MONGO
-
             let params = {
                 page: serverPage,
                 sort_by: `${CATEGORIES_SORT_BY[dbType][nameSortBy]["keys"]["movie"]}.${sortDirection}`,
                 limit: 24,
                 type: typeTMDB.join(","),
                 ...(customTypesKey ? { customType: customTypesKey } : {}),
+                ...(statusesKey ? { status: statusesKey } : {}),
                 ...urlParams
             };
 
-            if (searchValue.trim() !== "") {
-                params.query = searchValue;
+            // TMDB search in the UI language finds titles saved under another name
+            const searchIds = async () => {
+                const query = searchValue.trim()
+                if (!query) return {}
+                const find = (type) => tmdbGet(`/search/${type}`, { language: tmdbLanguage, query })
+                    .then((data) => (data.results || []).map((r) => r.id).join(",")).catch(() => "")
+                const [movieIds, tvIds] = await Promise.all([find("movie"), find("tv")])
+                return { query, movieIds, tvIds }
             }
 
-            instance
-                .get(endpoint, { params })
+            searchIds()
+                .then((search) => instance.get("/items", { params: { ...params, ...search } }))
                 .then(async (res) => {
                     let results = res.data.results;
 
@@ -309,6 +322,7 @@ function GeneralItemList({
                         })
                     );
 
+                    if (isStale()) return
                     loadedPage.current = serverPage
                     setItems(prev => [...prev, ...resultsWithTmdb]);
                     setTotalPages(res.data.pagination.totalPages)
@@ -316,18 +330,14 @@ function GeneralItemList({
                     setIsLoadedItems(true);
                 })
                 .catch((err) => {
+                    if (isStale()) return
                     setItems([]);
                     setIsLoadedItems(true);
                     console.warn(err);
                     alertError(err);
                 });
         }
-    }, [page, preperedData]);
-
-
-    useEffect(() => {
-        setSelectedFolder(props.objectOfFolderPage);
-    }, [props.objectOfFolderPage]);
+    }, [page, listVersion, preperedData]);
 
 
     // -- SEARCH FUNCTIONS -- //
@@ -348,13 +358,11 @@ function GeneralItemList({
     };
 
 
-    // // -- FOLDER FUNCTIONS -- //
+    // -- DIALOG FUNCTIONS -- //
     const handleDialogAddItem = (item) => {
         setSelectedItem(item);
         setIsOpenDialogAdd(true);
     };
-    // Saved-index copy -> full folder object (the dialog sidebar highlights the selection by order).
-    const folderOfCopy = (copy) => folders?.find((f) => f.name === copy.folderName) || { name: copy.folderName, status: copy.status };
 
     // copy = the copy chosen via the button on tmdb list pages: load its data (rating, comment...) by
     // mongoId. Without copy the card already is a copy.
@@ -366,7 +374,6 @@ function GeneralItemList({
         }
         try {
             const doc = await fetchSavedDoc(item.media_type, copy.mongoId);
-            setSelectedFolder(folderOfCopy(copy));
             setSelectedItem({ ...item, ...doc });
             setIsOpenDialogEdit(true);
         } catch (err) {
@@ -378,21 +385,24 @@ function GeneralItemList({
         setIsOpenDialogAdd(false);
         setIsOpenDialogEdit(false);
         setIsDeleteItem(false)
-        if (pageType !== "folder") {
-            setSelectedFolder(null)
-        }
     };
     // delete a movie or tv (copy comes from the saved index when the card isn't a copy itself)
     const handleDeleteItem = (item, copy = null) => {
-        if (copy) {
-            setSelectedFolder(folderOfCopy(copy))
-            setSelectedItem({ ...item, _id: copy.mongoId })
-        } else {
-            setSelectedItem(item)
-        }
+        setSelectedItem(copy ? { ...item, _id: copy.mongoId } : item)
         setIsDeleteItem(true);
     };
 
+
+    const shownItems = useMemo(() => {
+        if (!isSavedList) return items
+        const allowed = statusesKey ? statusesKey.split(",") : null
+        return items
+            .map((item) => {
+                const status = savedIndex[savedKey(item.media_type, item.tmdbId)]?.[0]?.status ?? item.status
+                return status === item.status ? item : { ...item, status }
+            })
+            .filter((item) => !allowed || allowed.includes(item.status))
+    }, [items, isSavedList, savedIndex, statusesKey])
 
     // Memoized so typing in Search doesn't re-render the whole grid.
     const itemProps = (item) => ({
@@ -405,35 +415,32 @@ function GeneralItemList({
         isJob: pageType === "crew",
         isDate: true,
         isRating: true,
-        isVoteCount: !Boolean(props.objectOfFolderPage),
+        isVoteCount: !isSavedList,
         isDescription: dbType === "tmdb",
         isComment: dbType === "mongo",
-        isFolderPage: Boolean(props.objectOfFolderPage),
+        isCopy: isSavedList,
     });
 
     const renderedItemGrid = React.useMemo(() => viewMode === "list" ? (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-            {items.slice(0, displayedItems).map((item, i) => (
+            {shownItems.slice(0, displayedItems).map((item, i) => (
                 <ItemRow key={item?._id || item?.id || i} {...itemProps(item)} />
             ))}
         </Box>
     ) : (
         <Grid2 container spacing={2} justifyContent="center">
-            {items.slice(0, displayedItems).map((item, i) => (
+            {shownItems.slice(0, displayedItems).map((item, i) => (
                 <Grid2 item size={{ xs: 6, sm: 6, md: 4, lg: 3, xl: 2, xxxl: 1 }} key={item?._id || item?.id || i}>
                     <ItemCart {...itemProps(item)} isImage isTitle />
                 </Grid2>
             ))}
         </Grid2>
     ), [
-        items,
+        shownItems,
         displayedItems,
         dbType,
         pageType,
-        viewMode,
-        props.objectOfFolderPage,
-        // Edit/delete handlers take the copy's folder from the folder list.
-        folders
+        viewMode
     ]);
 
     const isEmpty = (isPreperedData && preperedData.length === 0)
@@ -444,7 +451,6 @@ function GeneralItemList({
             <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap", minWidth: 0 }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap", minWidth: 0 }}>
                     <Typography variant="p" color="text.main">{pageTitle}</Typography>
-                    {titleAdornment}
                 </Box>
 
                 <SegmentedSwitch
@@ -458,6 +464,8 @@ function GeneralItemList({
                     ]}
                 />
             </Box>
+
+            {filters}
 
             {isEmpty
                 ? <Typography variant="body1" color="text.secondary" textAlign="center" sx={{ py: 4 }}>
@@ -524,15 +532,10 @@ function GeneralItemList({
                         isOpenDialogEdit={isOpenDialogEdit}
                         isDeleteItem={isDeleteItem}
                         handleCloseDialog={handleCloseDialog}
-                        selectedFolder={selectedFolder}
-                        setSelectedFolder={setSelectedFolder}
                         selectedItem={selectedItem}
-                        objectOfFolderPage={props?.objectOfFolderPage}
+                        isSavedList={isSavedList}
                         setItems={setItems}
                         sortItems={(items) => sortItems(items, nameSortBy, sortDirection)}
-                        folders={folders}
-                        setFolders={setFolders}
-                        setIsGetFolders={setIsGetFolders}
                     />
 
                     {/* Bottom of the list: spinner or "Give more". Not rendered when empty, otherwise its gap/margin would make the bottom look too big. */}

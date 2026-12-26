@@ -9,8 +9,8 @@ import HomeIcon from '@mui/icons-material/Home';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import NewReleasesIcon from '@mui/icons-material/NewReleases';
 import NewReleasesOutlinedIcon from '@mui/icons-material/NewReleasesOutlined';
-import FolderIcon from '@mui/icons-material/Folder';
-import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
+import VideoLibraryIcon from '@mui/icons-material/VideoLibrary';
+import VideoLibraryOutlinedIcon from '@mui/icons-material/VideoLibraryOutlined';
 
 // Mobile bottom nav height (px): drives the bottom spacing and the scroll-to-top position.
 export const BOTTOM_NAV_HEIGHT = 56;
@@ -23,12 +23,12 @@ function Footer() {
     { key: 'home', label: 'Home', to: '/', active: pathname === '/', Icon: HomeIcon, IconOff: HomeOutlinedIcon },
     { key: 'new', label: 'New releases', to: '/updates', active: pathname.startsWith('/updates'), Icon: NewReleasesIcon, IconOff: NewReleasesOutlinedIcon },
     {
-      key: 'profile',
-      label: 'Folders',
-      to: isAuth ? '/folders' : '/login',
-      active: pathname.startsWith('/folders') || (!isAuth && (pathname === '/login' || pathname === '/register')),
-      Icon: FolderIcon,
-      IconOff: FolderOutlinedIcon,
+      key: 'list',
+      label: 'My list',
+      to: isAuth ? '/list' : '/login',
+      active: pathname.startsWith('/list') || (!isAuth && (pathname === '/login' || pathname === '/register')),
+      Icon: VideoLibraryIcon,
+      IconOff: VideoLibraryOutlinedIcon,
     },
   ];
 

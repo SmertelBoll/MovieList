@@ -39,9 +39,10 @@ const UserSchema = new mongoose.Schema(
       type: String,
       default: "yyyy-MM-dd",
     },
-    colorFolderIcons: {
-      type: Boolean,
-      default: false,
+    // Order of statuses in menus and dialogs. Empty = default order.
+    statusOrder: {
+      type: [String],
+      default: [],
     },
     typeCustom: {
       type: [String],

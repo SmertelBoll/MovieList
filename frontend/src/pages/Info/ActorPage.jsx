@@ -2,8 +2,6 @@ import { Box, Typography, Card, CardMedia } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { selectIsAuth } from '../../redux/slices/AuthSlice'
-import instance from '../../axios'
 import { alertError } from '../../alerts'
 import GeneralItemList from '../../components/GereralItemList/GeneralItemList'
 import { getTmdbLanguage } from '../../utils/languages'
@@ -19,15 +17,11 @@ import CenteredState from '../../components/CenteredState'
 
 function ActorPage() {
     const { id } = useParams()
-    const isAuth = useSelector(selectIsAuth)
     const { typeTMDB, language } = useSelector((state) => state.config);
     const tmdbLanguage = getTmdbLanguage(language);
 
     const [actor, setActor] = useState(null)
     const [isLoading, setIsLoading] = useState(true)
-
-    const [folders, setFolders] = useState([])
-    const [isGetFolders, setIsGetFolders] = useState(true)
 
 
     useEffect(() => {
@@ -44,21 +38,6 @@ function ActorPage() {
                 setIsLoading(false)
             })
     }, [id, tmdbLanguage])
-
-    useEffect(() => {
-        if (isGetFolders && isAuth) {
-            instance
-                .get(`/folders`)
-                .then((res) => {
-                    setFolders(res.data.results)
-                })
-                .catch((err) => {
-                    console.warn(err)
-                    alertError(err)
-                })
-            setIsGetFolders(false)
-        }
-    }, [isGetFolders, isAuth])
 
     const actingCredits = actor?.combined_credits?.cast || []
     const uniqueActingCredits = Object.values(
@@ -169,9 +148,6 @@ function ActorPage() {
 
                     {/* Filmography Section */}
                     <GeneralItemList
-                        folders={folders}
-                        setFolders={setFolders}
-                        setIsGetFolders={setIsGetFolders}
                         dbType="tmdb"
                         urlParams={false}
                         isPreperedData={true}

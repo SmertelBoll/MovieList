@@ -1,12 +1,12 @@
 import { Box, IconButton, Typography } from "@mui/material";
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useSelector, useDispatch } from "react-redux";
 import { useTheme } from "@mui/material/styles";
 import { toggleThemeMode } from "../../redux/slices/ConfigSlice";
 
-import { logout, selectIsAuth } from "../../redux/slices/AuthSlice";
-import { alertConfirm } from "../../alerts";
+import { selectIsAuth } from "../../redux/slices/AuthSlice";
+import useLogout from "../../hooks/useLogout";
 import ContainerCustom from "../_customMUI/ContainerCustom";
 import MainButton from "../Buttons/MainButton";
 import BurgerMenu from "./BurgerMenu";
@@ -21,7 +21,6 @@ import DarkModeIcon from "@mui/icons-material/DarkMode";
 function Header({ mode }) {
   const theme = useTheme();
   const dispatch = useDispatch();
-  const navigate = useNavigate();
   const isAuth = useSelector(selectIsAuth);
   const isChecking = useSelector((state) => state.auth.isChecking);
 
@@ -63,16 +62,7 @@ function Header({ mode }) {
     };
   }, [lastScrollY]);
 
-  const logOutFunc = () => {
-    window.localStorage.removeItem(process.env.REACT_APP_TOKEN_KEY);
-    dispatch(logout());
-    navigate("/");
-    window.location.reload()
-  };
-
-  const onClickLogout = () => {
-    alertConfirm("Are you sure?", logOutFunc);
-  };
+  const onClickLogout = useLogout();
 
   return (
     <Box

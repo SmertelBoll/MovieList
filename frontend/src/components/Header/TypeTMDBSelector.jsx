@@ -4,13 +4,15 @@ import { useSelector, useDispatch } from 'react-redux';
 import { useLocation } from 'react-router-dom';
 import { setTypeTMDB, setCustomTypes, NO_TAG } from '../../redux/slices/ConfigSlice';
 import TuneIcon from '@mui/icons-material/Tune';
+import MovieIcon from '@mui/icons-material/Movie';
+import TvIcon from '@mui/icons-material/Tv';
 import CheckIcon from '@mui/icons-material/Check';
 import DropdownMenu from '../_customMUI/DropdownMenu';
 
 const TMDB_TYPES = [
-    { name: 'All', codes: ['movie', 'tv'] },
-    { name: 'Movie', codes: ['movie'] },
-    { name: 'TV shows', codes: ['tv'] },
+    { name: 'All', codes: ['movie', 'tv'], Icon: TuneIcon },
+    { name: 'Movie', codes: ['movie'], Icon: MovieIcon },
+    { name: 'TV shows', codes: ['tv'], Icon: TvIcon },
 ];
 
 function TypeTMDBSelector() {
@@ -20,20 +22,20 @@ function TypeTMDBSelector() {
     const theme = useTheme();
     const location = useLocation();
 
-    // Custom types exist where data comes from mongo: folder pages, Updates and Statistics.
-    const isFolderPage = location.pathname.startsWith('/folders')
+    // Custom types exist where data comes from mongo: My list, Updates and Statistics.
+    const isSavedPage = location.pathname.startsWith('/list')
         || location.pathname.startsWith('/updates')
         || location.pathname.startsWith('/stats');
 
-    // Leaving folder pages resets the custom-type filter so the chosen tmdbType is active on return.
+    // Leaving these pages resets the custom-type filter so the chosen tmdbType is active on return.
     useEffect(() => {
-        if (!isFolderPage && customTypes.length) {
+        if (!isSavedPage && customTypes.length) {
             dispatch(setCustomTypes([]));
         }
-    }, [isFolderPage, customTypes.length, dispatch]);
+    }, [isSavedPage, customTypes.length, dispatch]);
 
-    const showCustomTypes = isFolderPage && userTypes.length > 0;
-    const activeCustomTypes = isFolderPage ? customTypes : [];
+    const showCustomTypes = isSavedPage && userTypes.length > 0;
+    const activeCustomTypes = isSavedPage ? customTypes : [];
 
     const isActive = (codes) =>
         codes.length === typeTMDB.length && codes.every((code) => typeTMDB.includes(code));
@@ -87,6 +89,7 @@ function TypeTMDBSelector() {
             renderTrigger={({ onClick }) => (
                 <IconButton
                     onClick={onClick}
+                    aria-label={`Show: ${triggerLabel}`}
                     color="inherit"
                     sx={{
                         borderRadius: 2,
@@ -95,7 +98,7 @@ function TypeTMDBSelector() {
                         '@media (hover: hover) and (pointer: fine)': { '&:hover': { bgcolor: 'action.hover' } },
                     }}
                 >
-                    <TuneIcon sx={{ color: theme.palette.text.main }} />
+                    <activeCategory.Icon sx={{ color: theme.palette.text.main }} />
                     <Typography
                         variant="body2"
                         sx={{

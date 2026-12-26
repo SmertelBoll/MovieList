@@ -1,9 +1,9 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import axios from "../../axios";
 
-// Saved-items index: where each movie/tv lives (one copy per folder, so several copies = several folders). Full copy
+// Saved-items index: copies of each title (usually one, several = repeat viewings) with their shared status. Full copy
 // data is fetched by mongoId when needed.
-// byKey: { "movie:<tmdbId>": [{ mongoId, folderName, status, image }], "tv:<tmdbId>": [...] }
+// byKey: { "movie:<tmdbId>": [{ mongoId, status, tags, dateAdded, rating }], "tv:<tmdbId>": [...] }
 
 export const savedKey = (mediaType, tmdbId) => `${mediaType}:${tmdbId}`;
 
@@ -22,6 +22,11 @@ const savedSlice = createSlice({
   initialState,
   reducers: {
     clearSaved: () => initialState,
+    // Shows a new status at once, before the index is refetched
+    setSavedStatus: (state, action) => {
+      const { mediaType, tmdbId, status } = action.payload;
+      state.byKey[savedKey(mediaType, tmdbId)]?.forEach((copy) => { copy.status = status; });
+    },
     // The last known index, shown while the server (possibly asleep) hasn't answered yet. Never over a fresh one.
     hydrateSaved: (state, action) => {
       if (state.isLoaded) return;
@@ -42,5 +47,5 @@ const EMPTY = [];
 export const selectSavedCopies = (mediaType, tmdbId) => (state) =>
   state.saved.byKey[savedKey(mediaType, tmdbId)] || EMPTY;
 
-export const { clearSaved, hydrateSaved } = savedSlice.actions;
+export const { clearSaved, hydrateSaved, setSavedStatus } = savedSlice.actions;
 export const savedReducer = savedSlice.reducer;

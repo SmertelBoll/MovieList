@@ -42,9 +42,13 @@ export const alertSuccess = (title) => {
   });
 };
 
+export const alertInfo = (title, text) => {
+  Swal.fire({ ...baseProps(), icon: "info", title, text });
+};
+
 // Text input intentionally isn't swal2 (see useTextPrompt); only messages and confirmations stay here.
 
-export const alertConfirm = (title, funcIfTrue) => {
+export const alertConfirm = (title, funcIfTrue, funcIfFalse) => {
   const { confirmButtonColor, cancelButtonColor } = getColors();
 
   Swal.fire({
@@ -58,6 +62,8 @@ export const alertConfirm = (title, funcIfTrue) => {
   }).then((result) => {
     if (result.isConfirmed) {
       funcIfTrue();
+    } else {
+      funcIfFalse?.();
     }
   });
 };

@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { selectIsAuth } from '../../redux/slices/AuthSlice'
-import { selectSavedCopies } from '../../redux/slices/SavedSlice'
 import instance from '../../axios'
 import { getTmdbLanguage } from '../../utils/languages'
 import { cleanCollectionName } from '../../utils/tmdb'
@@ -12,7 +11,8 @@ import { alertError } from '../../alerts'
 import ItemSaveDialog from '../../components/ItemSaveDialog/ItemSaveDialog'
 import ActorCart from '../../components/Carts/ActorCart'
 import TimelineCart from '../../components/Carts/TimelineCart'
-import ItemFolderButton from '../../components/ItemFolderButton'
+import ItemStatusButton from '../../components/ItemStatusButton'
+import SavedStatusBlock from '../../components/SavedStatusBlock'
 import EditableValue from '../../components/EditableValue'
 import StretchedLink from '../../components/StretchedLink'
 import { scrollStripSx } from '../../theme/scrollbar'
@@ -35,30 +35,11 @@ function MoviePage({ isSaved = false }) {
     const [movie, setMovie] = useState(null)
     const [isLoading, setIsLoading] = useState(true)
 
-    const [currentFolderName, setCurrentFolderName] = useState(null)
-
     const [isOpenDialogAdd, setIsOpenDialogAdd] = useState(false)
     const [isOpenDialogEdit, setIsOpenDialogEdit] = useState(false)
     const [isDeleteItem, setIsDeleteItem] = useState(false)
-    const [selectedFolder, setSelectedFolder] = useState(false)
     // Dialog item when it isn't the page's movie: a Timeline part or the chosen copy; null = the page's movie
     const [dialogItem, setDialogItem] = useState(null)
-    const [folders, setFolders] = useState([])
-    const [isGetFolders, setIsGetFolders] = useState(true)
-
-    const [itemFolders, setItemFolders] = useState([])
-    // Copies from the saved index: the folder chip uses them to decide where to link.
-    const savedCopies = useSelector(selectSavedCopies('movie', movie?.tmdbId))
-
-    // Folder chip target: one copy in the folder -> its page; several (duplicates) -> the folder filtered by
-    // title.
-    const savedFolderPath = (folderName) => {
-        const inFolder = savedCopies.filter((c) => c.folderName === folderName)
-        return inFolder.length === 1
-            ? `/user/movie/${inFolder[0].mongoId}`
-            : `/folders/${encodeURIComponent(folderName)}?filter=${encodeURIComponent(movie.title)}`
-    }
-    const [isLoadingItemFolders, setIsLoadingItemFolders] = useState(true)
 
     const [collection, setCollection] = useState(null)
 
@@ -91,9 +72,9 @@ function MoviePage({ isSaved = false }) {
                 .get(`/movie/mongo/${id}`)
                 .then((res) => {
                     const saved = res.data.results
-                    setCurrentFolderName(saved.folderName)
                     loadTmdb(saved.tmdbId, {
                         _id: saved._id,
+                        status: saved.status,
                         tmdbId: saved.tmdbId,
                         rating: saved.rating,
                         comment: saved.comment,
@@ -111,41 +92,6 @@ function MoviePage({ isSaved = false }) {
             loadTmdb(id)
         }
     }, [id, isSaved, tmdbLanguage])
-
-    useEffect(() => {
-        if (isGetFolders && isAuth) {
-            instance
-                .get(`/folders`)
-                .then((res) => {
-                    setFolders(res.data.results)
-                })
-                .catch((err) => {
-                    console.warn(err)
-                    alertError(err)
-                })
-            setIsGetFolders(false)
-        }
-    }, [isGetFolders, isAuth])
-
-    useEffect(() => {
-        const tmdbId = movie?.tmdbId
-        if (isAuth && tmdbId) {
-            setIsLoadingItemFolders(true)
-            instance
-                .get(`/folders/movie/${tmdbId}`)
-                .then((res) => {
-                    setItemFolders(res.data.results)
-                    setIsLoadingItemFolders(false)
-                })
-                .catch((err) => {
-                    console.warn(err)
-                    setIsLoadingItemFolders(false)
-                })
-        } else {
-            setItemFolders([])
-            setIsLoadingItemFolders(false)
-        }
-    }, [movie?.tmdbId, isAuth, isGetFolders])
 
     // belongs_to_collection comes with /movie/{id}, but the parts live in a separate /collection/{id}
     // endpoint.
@@ -206,27 +152,20 @@ function MoviePage({ isSaved = false }) {
     const franchiseName = cleanCollectionName(collection?.name)
 
     const handleOpenDialogAdd = () => {
-        setSelectedFolder(false)
         setIsOpenDialogAdd(true)
     }
     const handleOpenDialogEdit = () => {
-        setSelectedFolder(currentFolderName ? { name: currentFolderName } : false)
         setIsOpenDialogEdit(true)
     }
     const handleDeleteItem = () => {
-        setSelectedFolder(currentFolderName ? { name: currentFolderName } : false)
         setIsDeleteItem(true)
     }
     const handleCloseDialog = () => {
         setIsOpenDialogAdd(false)
         setIsOpenDialogEdit(false)
         setIsDeleteItem(false)
-        setSelectedFolder(false)
         setDialogItem(null)
     }
-
-    // Folder object from the page's folder list (the dialog sidebar highlights by order).
-    const folderOfCopy = (copy) => folders.find((f) => f.name === copy.folderName) || { name: copy.folderName, status: copy.status }
 
     // Edit/delete of the copy chosen via the button on the TMDB movie page (on a copy page the button calls
     // the regular handleOpenDialogEdit / handleDeleteItem).
@@ -235,7 +174,6 @@ function MoviePage({ isSaved = false }) {
         try {
             const doc = await fetchSavedDoc('movie', copy.mongoId)
             setDialogItem({ ...movie, ...doc })
-            setSelectedFolder(folderOfCopy(copy))
             setIsOpenDialogEdit(true)
         } catch (err) {
             console.warn(err)
@@ -245,7 +183,6 @@ function MoviePage({ isSaved = false }) {
     const handleDeleteCopy = (copy) => {
         if (!copy) return handleDeleteItem()
         setDialogItem({ ...movie, _id: copy.mongoId })
-        setSelectedFolder(folderOfCopy(copy))
         setIsDeleteItem(true)
     }
 
@@ -254,14 +191,12 @@ function MoviePage({ isSaved = false }) {
     const partItem = (part) => ({ id: part.id, title: part.title, media_type: 'movie' })
     const handleTimelineAdd = (part) => {
         setDialogItem(partItem(part))
-        setSelectedFolder(false)
         setIsOpenDialogAdd(true)
     }
     const handleTimelineEdit = async (part, copy) => {
         try {
             const doc = await fetchSavedDoc('movie', copy.mongoId)
             setDialogItem({ ...partItem(part), ...doc })
-            setSelectedFolder(folderOfCopy(copy))
             setIsOpenDialogEdit(true)
         } catch (err) {
             console.warn(err)
@@ -294,9 +229,7 @@ function MoviePage({ isSaved = false }) {
         // Another item was saved (a Timeline part, someone else's copy): leave the page data alone.
         if (isSaved && !dialogItem) {
             setMovie(prev => ({ ...prev, ...updated }))
-            if (updated.folderName) setCurrentFolderName(updated.folderName)
         }
-        setIsGetFolders(true)
     }
 
 
@@ -342,7 +275,7 @@ function MoviePage({ isSaved = false }) {
                 justifyContent: "center"
             }}>
                 {isAuth && (
-                    <ItemFolderButton
+                    <ItemStatusButton
                         tone="hero"
                         mediaType="movie"
                         tmdbId={movie.tmdbId}
@@ -509,44 +442,13 @@ function MoviePage({ isSaved = false }) {
                             </Typography>
                         </Box>
 
-                        {/* Block with saved folders */}
-                        {isAuth && !isLoadingItemFolders && itemFolders.length > 0 && (
-                            <Box sx={{ width: "100%" }}>
-                                <Box sx={{
-                                    display: "flex",
-                                    gap: { xs: 1, sm: 2 },
-                                    flexWrap: "wrap",
-                                    alignItems: "center",
-                                    justifyContent: { xs: "center", sm: "flex-start" }
-                                }}>
-                                    <Typography variant="body1">
-                                        Saved in:
-                                    </Typography>
-                                    {itemFolders.map((folder) => (
-                                        <Chip
-                                            key={folder.name}
-                                            label={folder.name}
-                                            variant="outlined"
-                                            component={Link}
-                                            to={savedFolderPath(folder.name)}
-                                            sx={{
-                                                cursor: 'pointer',
-                                                backgroundColor: "overlay.chipSubtle",
-                                                color: "overlay.onImage",
-                                                borderColor: "overlay.chip",
-                                                transition: (theme) => theme.transitions.create(['background-color', 'color', 'border-color']),
-                                                '@media (hover: hover) and (pointer: fine)': {
-                                                    '&.MuiChip-root:hover': {
-                                                        backgroundColor: 'yellow.main',
-                                                        color: 'text.dark',
-                                                        borderColor: 'text.dark',
-                                                    }
-                                                }
-                                            }}
-                                        />
-                                    ))}
-                                </Box>
-                            </Box>
+                        {isAuth && (
+                            <SavedStatusBlock
+                                mediaType="movie"
+                                tmdbId={movie.tmdbId}
+                                title={movie.title}
+                                currentId={isSaved ? movie._id : null}
+                            />
                         )}
                     </Box>
                 </Box>
@@ -671,16 +573,10 @@ function MoviePage({ isSaved = false }) {
                 isOpenDialogEdit={isOpenDialogEdit}
                 isDeleteItem={isDeleteItem}
                 handleCloseDialog={handleCloseDialog}
-                selectedFolder={selectedFolder}
-                setSelectedFolder={setSelectedFolder}
                 selectedItem={dialogItem || movie}
                 onSaved={handleItemSaved}
                 // After deleting the copy the page is open on, go back.
                 onAfterDelete={() => { if (isSaved && !dialogItem) navigate(-1) }}
-                // sidebar props
-                folders={folders}
-                setFolders={setFolders}
-                setIsGetFolders={setIsGetFolders}
             />
         </Box>
     )

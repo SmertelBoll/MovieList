@@ -3,7 +3,8 @@ import { useSelector } from 'react-redux'
 import StretchedLink from '../StretchedLink'
 import { getItemHref } from '../../utils/itemLinks'
 import { selectIsAuth } from '../../redux/slices/AuthSlice';
-import ItemFolderButton from '../ItemFolderButton';
+import ItemStatusButton from '../ItemStatusButton';
+import StatusChip from '../StatusChip';
 import { formatRatingLabel } from '../../utils/ratingSystem';
 import { formatDateOnly } from '../../utils/dates';
 import { tmdbImageOrDefault } from '../../utils/tmdbImage'
@@ -25,7 +26,7 @@ function ItemCart({
     isDate = false,
     isRating = false,
     isVoteCount = false,
-    isFolderPage = false
+    isCopy = false
 }) {
     const isAuth = useSelector(selectIsAuth);
     const ratingSystem = useSelector((state) => state.auth.data?.ratingSystem || []);
@@ -36,7 +37,7 @@ function ItemCart({
 
     const href = getItemHref(item, dbType);
 
-    // tmdbId: on folder-page cards tmdb data is mixed into the document, so id = tmdbId.
+    // tmdbId: on My list cards tmdb data is mixed into the document, so id = tmdbId.
     const tmdbId = item.tmdbId ?? item.id;
 
     return (
@@ -53,11 +54,11 @@ function ItemCart({
             {href && <StretchedLink to={href} label={mediaType === "movie" ? item.title : item.name} />}
 
             {isAuth && (
-                <ItemFolderButton
+                <ItemStatusButton
                     mediaType={mediaType}
                     tmdbId={tmdbId}
                     itemTitle={mediaType === "movie" ? item.title : item.name}
-                    isCopy={isFolderPage}
+                    isCopy={isCopy}
                     stopPropagation
                     onAdd={() => onAddItem(item)}
                     onEdit={(copy) => onEditItem(item, copy)}
@@ -86,6 +87,8 @@ function ItemCart({
                 >
                     {mediaType === "movie" ? item.title : mediaType === "tv" ? item.name : "No title"}
                 </Typography>}
+
+                {isCopy && <StatusChip status={item.status} sx={{ mb: 1 }} />}
 
                 {isJob && <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
                     {`Job: ${item.job}`}

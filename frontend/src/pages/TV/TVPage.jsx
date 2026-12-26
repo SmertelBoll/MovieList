@@ -4,7 +4,6 @@ import { useEffect, useState, useMemo, useCallback, useRef, memo } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { selectIsAuth } from '../../redux/slices/AuthSlice'
-import { selectSavedCopies } from '../../redux/slices/SavedSlice'
 import { getRatingAbbr, getRatingLevelColor, getContrastText, hasRatingSystem, getRatingLevels } from '../../utils/ratingSystem'
 import instance from '../../axios'
 import { getTmdbLanguage } from '../../utils/languages'
@@ -19,13 +18,16 @@ import MarkWatchedDialog from '../../components/MarkWatchedDialog/MarkWatchedDia
 import ActorCart from '../../components/Carts/ActorCart'
 import EpisodeCart from '../../components/Carts/EpisodeCart'
 import DropdownMenu from '../../components/_customMUI/DropdownMenu'
-import ItemFolderButton from '../../components/ItemFolderButton'
+import ItemStatusButton from '../../components/ItemStatusButton'
+import SavedStatusBlock from '../../components/SavedStatusBlock'
 import EditableValue from '../../components/EditableValue'
 import StretchedLink from '../../components/StretchedLink'
 import { scrollbarSx, scrollStripSx } from '../../theme/scrollbar'
 import { fetchSavedDoc } from '../../utils/savedItems'
 import { IMAGE_DEFAULT, tmdbImage } from '../../utils/tmdbImage'
 import { tmdbGet } from '../../utils/tmdbApi'
+import { getAiredSeasons, slimTv } from '../../utils/airedEpisodes'
+import { reportAired } from '../../utils/airedSync'
 import { liftHoverSx } from '../../theme/hoverSx'
 import CenteredState from '../../components/CenteredState'
 
@@ -78,6 +80,7 @@ function TVPage({ isSaved = false }) {
     const { id } = useParams()
     const theme = useTheme()
     const isAuth = useSelector(selectIsAuth)
+    const userId = useSelector((state) => state.auth.data?._id)
     const ratingSystem = useSelector((state) => state.auth.data?.ratingSystem || [])
     const { language } = useSelector((state) => state.config)
     const tmdbLanguage = getTmdbLanguage(language)
@@ -91,29 +94,11 @@ function TVPage({ isSaved = false }) {
     const serialRef = useRef(serial)
     useEffect(() => { serialRef.current = serial }, [serial])
 
-    const [currentFolderName, setCurrentFolderName] = useState(null)
-
     const [isOpenDialogAdd, setIsOpenDialogAdd] = useState(false)
     const [isOpenDialogEdit, setIsOpenDialogEdit] = useState(false)
     const [isDeleteItem, setIsDeleteItem] = useState(false)
-    const [selectedFolder, setSelectedFolder] = useState(false)
     // Dialog item when it isn't the page's tv: the copy chosen via the button; null = the page's tv
     const [dialogItem, setDialogItem] = useState(null)
-    const [folders, setFolders] = useState([])
-    const [isGetFolders, setIsGetFolders] = useState(true)
-
-    const [itemFolders, setItemFolders] = useState([])
-    const savedCopies = useSelector(selectSavedCopies('tv', serial?.tmdbId))
-
-    // Folder chip target: one copy in the folder -> its page; several (duplicates) -> the folder filtered by
-    // title.
-    const savedFolderPath = (folderName) => {
-        const inFolder = savedCopies.filter((c) => c.folderName === folderName)
-        return inFolder.length === 1
-            ? `/user/tv/${inFolder[0].mongoId}`
-            : `/folders/${encodeURIComponent(folderName)}?filter=${encodeURIComponent(serial.name)}`
-    }
-    const [isLoadingItemFolders, setIsLoadingItemFolders] = useState(true)
 
     const navigate = useNavigate()
 
@@ -123,6 +108,8 @@ function TVPage({ isSaved = false }) {
         const loadTmdb = (tmdbId, savedFields = {}) => {
             tmdbGet(`/tv/${tmdbId}`, { language: tmdbLanguage, append_to_response: "credits" })
                 .then((data) => {
+                    // The status follows the episodes marked here, so the server must know how many are out
+                    if (isSaved) reportAired(userId, [{ tmdbId: data.id, seasons: getAiredSeasons(slimTv(data)) }]).catch(console.warn)
                     setSerial({ ...data, media_type: "tv", tmdbId: data.id, ...savedFields })
 
                     const seasonPromises = data.seasons
@@ -161,9 +148,9 @@ function TVPage({ isSaved = false }) {
                 .get(`/tv/mongo/${id}`)
                 .then((res) => {
                     const saved = res.data.results
-                    setCurrentFolderName(saved.folderName)
                     loadTmdb(saved.tmdbId, {
                         _id: saved._id,
+                        status: saved.status,
                         tmdbId: saved.tmdbId,
                         rating: saved.rating,
                         comment: saved.comment,
@@ -183,62 +170,32 @@ function TVPage({ isSaved = false }) {
         }
     }, [id, isSaved, tmdbLanguage])
 
-    useEffect(() => {
-        if (isGetFolders && isAuth) {
-            instance
-                .get(`/folders`)
-                .then((res) => {
-                    setFolders(res.data.results)
-                })
-                .catch((err) => {
-                    console.warn(err)
-                    alertError(err)
-                })
-            setIsGetFolders(false)
+    // Choosing "Watched" marks episodes on the server
+    const reloadEpisodes = async () => {
+        if (!isSaved) return
+        try {
+            const doc = await fetchSavedDoc('tv', serial._id)
+            setSerial((prev) => ({ ...prev, seasons: doc.seasons, status: doc.status }))
+        } catch (err) {
+            console.warn(err)
         }
-    }, [isGetFolders, isAuth])
-
-    useEffect(() => {
-        const tmdbId = serial?.tmdbId
-        if (isAuth && tmdbId) {
-            setIsLoadingItemFolders(true)
-            instance
-                .get(`/folders/tv/${tmdbId}`)
-                .then((res) => {
-                    setItemFolders(res.data.results)
-                    setIsLoadingItemFolders(false)
-                })
-                .catch((err) => {
-                    console.warn(err)
-                    setIsLoadingItemFolders(false)
-                })
-        } else {
-            setItemFolders([])
-            setIsLoadingItemFolders(false)
-        }
-    }, [serial?.tmdbId, isAuth, isGetFolders])
+    }
 
     const handleOpenDialogAdd = () => {
-        setSelectedFolder(false)
         setIsOpenDialogAdd(true)
     }
     const handleOpenDialogEdit = () => {
-        setSelectedFolder(currentFolderName ? { name: currentFolderName } : false)
         setIsOpenDialogEdit(true)
     }
     const handleDeleteItem = () => {
-        setSelectedFolder(currentFolderName ? { name: currentFolderName } : false)
         setIsDeleteItem(true)
     }
     const handleCloseDialog = () => {
         setIsOpenDialogAdd(false)
         setIsOpenDialogEdit(false)
         setIsDeleteItem(false)
-        setSelectedFolder(false)
         setDialogItem(null)
     }
-
-    const folderOfCopy = (copy) => folders.find((f) => f.name === copy.folderName) || { name: copy.folderName, status: copy.status }
 
     // Edit/delete of the copy chosen via the button on the TMDB tv page (on a copy page the button calls the
     // regular handleOpenDialogEdit / handleDeleteItem).
@@ -247,7 +204,6 @@ function TVPage({ isSaved = false }) {
         try {
             const doc = await fetchSavedDoc('tv', copy.mongoId)
             setDialogItem({ ...serial, ...doc })
-            setSelectedFolder(folderOfCopy(copy))
             setIsOpenDialogEdit(true)
         } catch (err) {
             console.warn(err)
@@ -257,7 +213,6 @@ function TVPage({ isSaved = false }) {
     const handleDeleteCopy = (copy) => {
         if (!copy) return handleDeleteItem()
         setDialogItem({ ...serial, _id: copy.mongoId })
-        setSelectedFolder(folderOfCopy(copy))
         setIsDeleteItem(true)
     }
 
@@ -308,9 +263,7 @@ function TVPage({ isSaved = false }) {
         // Another copy was saved: leave the page data alone.
         if (isSaved && !dialogItem) {
             setSerial(prev => ({ ...prev, ...updated }))
-            if (updated.folderName) setCurrentFolderName(updated.folderName)
         }
-        setIsGetFolders(true)
     }
 
 
@@ -848,7 +801,7 @@ function TVPage({ isSaved = false }) {
                 justifyContent: "center"
             }}>
                 {isAuth && (
-                    <ItemFolderButton
+                    <ItemStatusButton
                         tone="hero"
                         mediaType="tv"
                         tmdbId={serial.tmdbId}
@@ -857,6 +810,7 @@ function TVPage({ isSaved = false }) {
                         onAdd={handleOpenDialogAdd}
                         onEdit={handleEditCopy}
                         onDelete={handleDeleteCopy}
+                        onStatusChanged={reloadEpisodes}
                     />
                 )}
                 <Box sx={{
@@ -999,38 +953,14 @@ function TVPage({ isSaved = false }) {
                             </Typography>
                         </Box>
 
-                        {/* Block with saved folders */}
-                        {isAuth && !isLoadingItemFolders && itemFolders.length > 0 && (
-                            <Box sx={{ width: "100%" }}>
-                                <Box sx={{ display: "flex", gap: { xs: 1, sm: 2 }, flexWrap: "wrap", alignItems: "center", justifyContent: { xs: "center", sm: "flex-start" } }}>
-                                    <Typography variant="body1">
-                                        Saved in:
-                                    </Typography>
-                                    {itemFolders.map((folder) => (
-                                        <Chip
-                                            key={folder.name}
-                                            label={folder.name}
-                                            variant="outlined"
-                                            component={Link}
-                                            to={savedFolderPath(folder.name)}
-                                            sx={{
-                                                cursor: 'pointer',
-                                                backgroundColor: "overlay.chipSubtle",
-                                                color: "text.white",
-                                                borderColor: "overlay.chip",
-                                                transition: (theme) => theme.transitions.create(['background-color', 'color', 'border-color']),
-                                                '@media (hover: hover) and (pointer: fine)': {
-                                                    '&.MuiChip-root:hover': {
-                                                        backgroundColor: 'yellow.main',
-                                                        color: 'text.dark',
-                                                        borderColor: 'text.dark',
-                                                    }
-                                                }
-                                            }}
-                                        />
-                                    ))}
-                                </Box>
-                            </Box>
+                        {isAuth && (
+                            <SavedStatusBlock
+                                mediaType="tv"
+                                tmdbId={serial.tmdbId}
+                                title={serial.name}
+                                currentId={isSaved ? serial._id : null}
+                                onChanged={reloadEpisodes}
+                            />
                         )}
                     </Box>
                 </Box>
@@ -1109,16 +1039,10 @@ function TVPage({ isSaved = false }) {
                 isOpenDialogEdit={isOpenDialogEdit}
                 isDeleteItem={isDeleteItem}
                 handleCloseDialog={handleCloseDialog}
-                selectedFolder={selectedFolder}
-                setSelectedFolder={setSelectedFolder}
                 selectedItem={dialogItem || serial}
                 onSaved={handleItemSaved}
                 // After deleting the copy the page is open on, go back.
                 onAfterDelete={() => { if (isSaved && !dialogItem) navigate(-1) }}
-                // sidebar props
-                folders={folders}
-                setFolders={setFolders}
-                setIsGetFolders={setIsGetFolders}
             />
 
             <SeasonEpisodeDialog

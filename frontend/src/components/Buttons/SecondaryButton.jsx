@@ -1,7 +1,7 @@
 import { Button } from "@mui/material";
 import React from "react";
 
-// Secondary button (sidebar folders, list actions). Yellow background -> dark text/icons.
+// Secondary button (menu links, status list). Yellow background -> dark text/icons.
 // Active is yellow; hover on active is a darker yellow to tell "selected" from "selected + hover".
 function SecondaryButton({ isThreePoints, active = false, children, sx, ...rest }) {
   return (

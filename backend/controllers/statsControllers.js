@@ -1,4 +1,4 @@
-import FolderModel, { FOLDER_STATUSES, betterStatus } from "../models/folder.js";
+import { STATUSES } from "../utils/statuses.js";
 import MovieModel from "../models/movie.js";
 import TvModel from "../models/tv.js";
 import RuntimeModel from "../models/runtime.js";
@@ -25,11 +25,11 @@ const earliest = (a, b) => {
 export const getStats = async (req, res) => {
   try {
     const userId = req.userId;
-    const [folders, movies, tvs, runtimes] = await Promise.all([
-      FolderModel.find({ user: userId }, { status: 1, "folderElements.itemId": 1 }).lean().exec(),
-      MovieModel.find({ user: userId }, { tmdbId: 1, dateAdded: 1, rating: 1, customType: 1 }).lean().exec(),
+    const [movies, tvs, runtimes] = await Promise.all([
+      MovieModel.find({ user: userId, status: STATUSES.WATCHED }, { tmdbId: 1, dateAdded: 1, rating: 1, customType: 1 }).lean().exec(),
       TvModel.find({ user: userId }, {
         tmdbId: 1,
+        status: 1,
         rating: 1,
         customType: 1,
         "seasons.season": 1,
@@ -39,11 +39,6 @@ export const getStats = async (req, res) => {
       }).lean().exec(),
       RuntimeModel.find({ user: userId }).lean().exec(),
     ]);
-
-    const statusByItem = new Map();
-    for (const folder of folders) {
-      for (const element of folder.folderElements) statusByItem.set(String(element.itemId), folder.status);
-    }
 
     const minutesByTitle = new Map();
     for (const { mediaType, tmdbId, minutes, updatedAt } of runtimes) {
@@ -57,17 +52,8 @@ export const getStats = async (req, res) => {
       return value === null && entry.isOld ? undefined : value;
     };
 
-    // A planned movie also has dateAdded (the day it was planned), so the folder decides what was watched. Folders
-    // without a status say nothing: there a date or a rating counts.
     const movieByTmdbId = new Map();
     for (const movie of movies) {
-      const id = String(movie._id);
-      if (!statusByItem.has(id)) continue;
-      const status = statusByItem.get(id);
-      const isWatched = status === FOLDER_STATUSES.WATCHED
-        || (!status && (movie.dateAdded || movie.rating != null));
-      if (!isWatched) continue;
-
       const existing = movieByTmdbId.get(movie.tmdbId);
       movieByTmdbId.set(movie.tmdbId, {
         date: earliest(existing?.date, movie.dateAdded),
@@ -78,14 +64,11 @@ export const getStats = async (req, res) => {
 
     const tvByTmdbId = new Map();
     for (const tv of tvs) {
-      const id = String(tv._id);
-      if (!statusByItem.has(id)) continue;
       let entry = tvByTmdbId.get(tv.tmdbId);
       if (!entry) {
-        entry = { status: null, rating: null, tags: new Set(), episodes: new Map() };
+        entry = { status: tv.status, rating: null, tags: new Set(), episodes: new Map() };
         tvByTmdbId.set(tv.tmdbId, entry);
       }
-      entry.status = betterStatus(entry.status, statusByItem.get(id));
       entry.rating = entry.rating ?? tv.rating ?? null;
       normalizeTags(tv.customType).forEach((tag) => entry.tags.add(tag));
 
@@ -105,7 +88,7 @@ export const getStats = async (req, res) => {
           tmdbId, date: toDay(date), rating, tags, minutes: getMinutes(`movie:${tmdbId}`, "movie"),
         })),
         tv: [...tvByTmdbId]
-          .filter(([, { status, episodes }]) => episodes.size > 0 || status === FOLDER_STATUSES.WATCHED)
+          .filter(([, { status, episodes }]) => episodes.size > 0 || status === STATUSES.WATCHED)
           .map(([tmdbId, { status, rating, tags, episodes }]) => ({
             tmdbId,
             status: status || null,

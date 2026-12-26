@@ -1,4 +1,4 @@
-import FolderModel, { FOLDER_STATUSES, FOLDER_STATUS_VALUES, betterStatus } from "../models/folder.js";
+import { STATUSES } from "../utils/statuses.js";
 import MovieModel from "../models/movie.js";
 import TvModel from "../models/tv.js";
 import { normalizeTags } from "../utils/tags.js";
@@ -13,41 +13,18 @@ const latestOf = (a, b) => {
 export const getUpdates = async (req, res) => {
   try {
     const userId = req.userId;
-    // ?view=dropped: series from dropped folders; ?view=muted: series from skipped ones (not followed). Movies are
-    // the same in every view.
+    // ?view=dropped / ?view=muted: dropped or skipped series, not followed. Movies are the same in every view.
     const tvStatusesByView = {
-      dropped: [FOLDER_STATUSES.DROPPED],
-      muted: [FOLDER_STATUSES.SKIPPED],
+      dropped: [STATUSES.DROPPED],
+      muted: [STATUSES.SKIPPED],
     };
-    const tvStatuses = tvStatusesByView[req.query.view] || [FOLDER_STATUSES.WATCHING, FOLDER_STATUSES.WATCHED];
+    const tvStatuses = tvStatusesByView[req.query.view] || [STATUSES.WATCHING, STATUSES.WATCHED];
 
     // lean(): plain objects, much faster for hundreds of series with thousands of episodes.
-    const folders = await FolderModel.find({
-      user: userId,
-      status: { $in: FOLDER_STATUS_VALUES },
-    }, { name: 1, status: 1, "folderElements.itemId": 1, "folderElements.itemModel": 1 }).lean().exec();
-
-    const placementByItem = new Map();
-    const movieRefs = [];
-    const tvRefs = [];
-    for (const folder of folders) {
-      for (const element of folder.folderElements) {
-        const id = String(element.itemId);
-        const current = placementByItem.get(id);
-        const status = betterStatus(current?.status, folder.status);
-        // Keep the folder name of the winning status; editing opens that copy.
-        if (!current || status !== current.status) {
-          placementByItem.set(id, { folderName: folder.name, status });
-        }
-        if (element.itemModel === "Movie") movieRefs.push(element.itemId);
-        else if (element.itemModel === "Tv") tvRefs.push(element.itemId);
-      }
-    }
-
     // Only the episode fields the page shows or passes to the edit dialog.
     const [movies, tvs] = await Promise.all([
-      MovieModel.find({ _id: { $in: movieRefs }, user: userId }, { tmdbId: 1, rating: 1, comment: 1, dateAdded: 1, customType: 1, updatedAt: 1 }).lean().exec(),
-      TvModel.find({ _id: { $in: tvRefs }, user: userId }, {
+      MovieModel.find({ user: userId }, { tmdbId: 1, status: 1, rating: 1, comment: 1, dateAdded: 1, customType: 1, updatedAt: 1 }).lean().exec(),
+      TvModel.find({ user: userId, status: { $in: tvStatuses } }, {
         tmdbId: 1,
         customType: 1,
         updatedAt: 1,
@@ -61,46 +38,36 @@ export const getUpdates = async (req, res) => {
       }).lean().exec(),
     ]);
 
-    // Movies grouped by tmdbId; status = strongest among copies.
+    // One entry per movie; its data comes from the copy watched last.
     const movieByTmdbId = new Map();
     for (const movie of movies) {
-      const placement = placementByItem.get(String(movie._id));
-      if (!placement) continue;
-
       const existing = movieByTmdbId.get(movie.tmdbId);
-      const status = betterStatus(existing?.status, placement.status);
-      const takeThis = !existing || status !== existing.status;
+      const isNewer = !existing || latestOf(existing.dateAdded, movie.dateAdded) !== existing.dateAdded;
+      const updatedAt = latestOf(existing?.updatedAt, movie.updatedAt);
 
-      movieByTmdbId.set(movie.tmdbId, {
+      movieByTmdbId.set(movie.tmdbId, isNewer ? {
         tmdbId: movie.tmdbId,
-        status,
-        mongoId: takeThis ? String(movie._id) : existing.mongoId,
-        folderName: takeThis ? placement.folderName : existing.folderName,
+        status: movie.status,
+        mongoId: String(movie._id),
         // Needed by the edit dialog, otherwise saving would wipe the rating and comment.
-        rating: takeThis ? movie.rating ?? null : existing.rating,
-        comment: takeThis ? movie.comment || "" : existing.comment,
-        dateAdded: takeThis ? movie.dateAdded || null : existing.dateAdded,
-        updatedAt: latestOf(existing?.updatedAt, movie.updatedAt),
-        customType: takeThis ? normalizeTags(movie.customType) : existing.customType,
-        copies: (existing?.copies || 0) + 1,
-      });
+        rating: movie.rating ?? null,
+        comment: movie.comment || "",
+        dateAdded: movie.dateAdded || null,
+        updatedAt,
+        customType: normalizeTags(movie.customType),
+      } : { ...existing, updatedAt });
     }
 
     const tvByTmdbId = new Map();
     for (const tv of tvs) {
-      const placement = placementByItem.get(String(tv._id));
-      if (!placement) continue;
-      if (!tvStatuses.includes(placement.status)) continue;
-
       let entry = tvByTmdbId.get(tv.tmdbId);
       if (!entry) {
-        entry = { tmdbId: tv.tmdbId, copies: 0, mongoId: null, folderName: null, customTypes: new Set(), watched: new Map() };
+        entry = { tmdbId: tv.tmdbId, copies: 0, mongoId: null, customTypes: new Set(), watched: new Map() };
         tvByTmdbId.set(tv.tmdbId, entry);
       }
       entry.copies += 1;
       // Episodes can be edited only when exactly one copy is saved.
       entry.mongoId = entry.copies === 1 ? String(tv._id) : null;
-      entry.folderName = entry.copies === 1 ? placement.folderName : null;
       // No tags = empty string (the client treats it as "no tag").
       const tvTags = normalizeTags(tv.customType);
       for (const tag of tvTags.length ? tvTags : [""]) entry.customTypes.add(tag);
@@ -130,7 +97,6 @@ export const getUpdates = async (req, res) => {
       tmdbId: entry.tmdbId,
       copies: entry.copies,
       mongoId: entry.mongoId,
-      folderName: entry.folderName,
       customTypes: [...entry.customTypes],
       lastWatched: entry.lastWatched || null,
       updatedAt: entry.updatedAt || null,

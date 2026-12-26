@@ -2,17 +2,17 @@ import { Box } from '@mui/material'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import { selectSavedCopies } from '../redux/slices/SavedSlice'
-import useFolderPicker from '../hooks/useFolderPicker'
+import useCopyPicker from '../hooks/useCopyPicker'
 
-// Opens a movie/tv by one rule (posters on Updates): no copy -> TMDB page; one copy -> saved page; several -> folder
+// Opens a movie/tv by one rule (posters on Updates): no copy -> TMDB page; one copy -> saved page; several -> entry
 // picker.
 // A real link, so Ctrl/Cmd+click and middle click open a new tab (several copies: the TMDB page, which lists all
-// folders).
+// entries).
 // A plain click stops propagation so it doesn't expand the row.
 function SavedItemOpener({ mediaType, tmdbId, title, sx, children }) {
     const navigate = useNavigate()
     const copies = useSelector(selectSavedCopies(mediaType, tmdbId))
-    const [pickFolder, pickerDialog] = useFolderPicker()
+    const [pickCopy, pickerDialog] = useCopyPicker()
 
     const href = copies.length === 1 ? `/user/${mediaType}/${copies[0].mongoId}` : `/${mediaType}/${tmdbId}`
 
@@ -27,7 +27,7 @@ function SavedItemOpener({ mediaType, tmdbId, title, sx, children }) {
         } else if (copies.length === 1) {
             navigate(`/user/${mediaType}/${copies[0].mongoId}`)
         } else {
-            const copy = await pickFolder({ copies, title: 'Open in which folder?', subtitle: title, filterText: title })
+            const copy = await pickCopy({ copies, title: 'Open which entry?', subtitle: title })
             if (copy) navigate(`/user/${mediaType}/${copy.mongoId}`)
         }
     }

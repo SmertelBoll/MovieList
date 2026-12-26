@@ -1,7 +1,8 @@
 import { Box, Card, Typography } from '@mui/material'
 import { useSelector } from 'react-redux'
 import { selectIsAuth } from '../../redux/slices/AuthSlice'
-import ItemFolderButton from '../ItemFolderButton'
+import ItemStatusButton from '../ItemStatusButton'
+import StatusChip from '../StatusChip'
 import StretchedLink from '../StretchedLink'
 import { formatRatingLabel } from '../../utils/ratingSystem'
 import { formatDateOnly } from '../../utils/dates'
@@ -12,6 +13,7 @@ import { tmdbImageOrDefault } from '../../utils/tmdbImage'
 // Same columns in every row so date and rating line up: poster | title + subtitle | date | rating. Room on
 // the right for the button.
 const COLUMNS = { xs: '36px minmax(0, 1fr)', md: '36px minmax(0, 1fr) 100px 96px' }
+const COPY_COLUMNS = { ...COLUMNS, md: '36px minmax(0, 1fr) 100px 100px 96px' }
 
 // Compact row: the list-view alternative to ItemCart, same props and behavior.
 function ItemRow({
@@ -27,7 +29,7 @@ function ItemRow({
     isDate = false,
     isRating = false,
     isVoteCount = false,
-    isFolderPage = false,
+    isCopy = false,
 }) {
     const isAuth = useSelector(selectIsAuth)
     const ratingSystem = useSelector((state) => state.auth.data?.ratingSystem || [])
@@ -55,7 +57,7 @@ function ItemRow({
                 pr: isAuth ? 7.5 : 1,
                 py: 0.5,
                 display: 'grid',
-                gridTemplateColumns: COLUMNS,
+                gridTemplateColumns: isCopy ? COPY_COLUMNS : COLUMNS,
                 alignItems: 'center',
                 columnGap: 2,
                 transition: 'box-shadow 0.2s ease-in-out',
@@ -70,11 +72,11 @@ function ItemRow({
             */}
             {isAuth && (
                 <Box sx={{ position: 'absolute', inset: 0, zIndex: 1, pointerEvents: 'none' }}>
-                    <ItemFolderButton
+                    <ItemStatusButton
                         mediaType={mediaType}
                         tmdbId={tmdbId}
                         itemTitle={title}
-                        isCopy={isFolderPage}
+                        isCopy={isCopy}
                         stopPropagation
                         sx={{ top: '50%', right: 12, transform: 'translateY(-50%)', pointerEvents: 'auto' }}
                         onAdd={() => onAddItem(item)}
@@ -117,6 +119,8 @@ function ItemRow({
                     {[isDate && dateText, isRating && ratingText].filter(Boolean).join(' · ')}
                 </Typography>
             </Box>
+
+            {isCopy && <StatusChip status={item.status} sx={{ justifySelf: 'start', gridColumn: { xs: 2, md: 'auto' } }} />}
 
             <Typography variant="body2" sx={{ display: { xs: 'none', md: 'block' }, color: 'text.secondary' }}>
                 {isDate ? dateText : ''}

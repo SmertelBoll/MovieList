@@ -2,8 +2,6 @@ import { Box, Typography, Card, CardMedia } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { selectIsAuth } from '../../redux/slices/AuthSlice'
-import instance from '../../axios'
 import { alertError } from '../../alerts'
 import GeneralItemList from '../../components/GereralItemList/GeneralItemList'
 import { getTmdbLanguage } from '../../utils/languages'
@@ -18,7 +16,6 @@ import CenteredState from '../../components/CenteredState'
 
 function CompanyPage() {
     const { id } = useParams()
-    const isAuth = useSelector(selectIsAuth)
     const { typeTMDB, language } = useSelector((state) => state.config);
     const tmdbLanguage = getTmdbLanguage(language);
 
@@ -26,9 +23,6 @@ function CompanyPage() {
     const [company, setCompany] = useState(null)
     const [isLoading, setIsLoading] = useState(true)
     const [totalItems, setTotalItems] = useState(null)
-
-    const [folders, setFolders] = useState([])
-    const [isGetFolders, setIsGetFolders] = useState(true)
 
 
     useEffect(() => {
@@ -65,21 +59,6 @@ function CompanyPage() {
                     });
             })
     }, [id, typeTMDB, tmdbLanguage])
-
-    useEffect(() => {
-        if (isGetFolders && isAuth) {
-            instance
-                .get(`/folders`)
-                .then((res) => {
-                    setFolders(res.data.results)
-                })
-                .catch((err) => {
-                    console.warn(err)
-                    alertError(err)
-                })
-            setIsGetFolders(false)
-        }
-    }, [isGetFolders, isAuth])
 
     return (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -209,9 +188,6 @@ function CompanyPage() {
 
                     {/* Items Section */}
                     <GeneralItemList
-                        folders={folders}
-                        setFolders={setFolders}
-                        setIsGetFolders={setIsGetFolders}
                         dbType="tmdb"
                         urlParams={{ with_companies: id }}
                         isPreperedData={false}

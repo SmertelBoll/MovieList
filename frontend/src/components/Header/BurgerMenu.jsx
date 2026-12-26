@@ -8,35 +8,12 @@ import MainButton from "../Buttons/MainButton";
 import SecondaryButton from "../Buttons/SecondaryButton";
 
 import MenuIcon from "@mui/icons-material/Menu";
-import HomeIcon from "@mui/icons-material/Home";
-import LoginIcon from "@mui/icons-material/Login";
-import PersonAddIcon from "@mui/icons-material/PersonAdd";
 import LogoutIcon from "@mui/icons-material/Logout";
-import CreateIcon from "@mui/icons-material/Create";
-import PersonIcon from "@mui/icons-material/Person";
-import CommentOutlinedIcon from "@mui/icons-material/CommentOutlined";
-import FolderIcon from "@mui/icons-material/Folder";
-import NewReleasesIcon from "@mui/icons-material/NewReleases";
-import BarChartIcon from "@mui/icons-material/BarChart";
+import { getNavLinks } from "./navLinks";
 
 
 
 const BurgerMenu = ({ sx, onClickLogout, disabled = false }) => {
-  // auth: show information to
-  //  0 - users without registration
-  //  1 - registered users
-  //  -1 - all users
-  const navLinks = [
-    { title: "Home", link: "/", auth: -1, icon: <HomeIcon />, func: null },
-    { title: "Profile", link: "/profile", auth: -1, icon: <PersonIcon />, func: null },
-    { title: "Folders", link: "/folders", auth: true, icon: <FolderIcon />, func: null },
-    { title: "New releases", link: "/updates", auth: true, icon: <NewReleasesIcon />, func: null },
-    { title: "Statistics", link: "/stats", auth: true, icon: <BarChartIcon />, func: null },
-    { title: "Log in", link: "/login", auth: false, icon: <LoginIcon />, func: null },
-    { title: "Sign up", link: "/register", auth: false, icon: <PersonAddIcon />, func: null },
-    { title: "Log out", link: "", auth: true, icon: <LogoutIcon />, func: onClickLogout },
-  ];
-
   const isAuth = useSelector(selectIsAuth);
   const { data } = useSelector((state) => state.auth);
   const [open, setOpen] = useState(false); // drawer
@@ -48,12 +25,6 @@ const BurgerMenu = ({ sx, onClickLogout, disabled = false }) => {
   const handleDrawerClose = () => {
     setOpen(false);
   };
-
-  React.useEffect(() => {
-    if (isAuth) {
-      console.log(`isAuth: ${isAuth}`);
-    }
-  }, [isAuth]);
 
   return (
     <Box sx={{ display: "flex", ...sx }}>
@@ -128,51 +99,31 @@ const BurgerMenu = ({ sx, onClickLogout, disabled = false }) => {
 
         {/* navigate */}
         <Box sx={{ flex: "1 1 auto", display: "flex", flexDirection: "column" }}>
-          {navLinks.map((obj) => (
-            <React.Fragment key={obj.title}>
-              {/* choose which buttons to show depending on authorization */}
-              {(obj.auth === -1 || obj.auth === isAuth) && (
-                <>
-                  {/* check if you need to forward to another page */}
-                  {obj.link ? (
-                    <Link to={obj.link}>
-                      <SecondaryButton
-                        startIcon={obj.icon}
-                        fullWidth
-                        onClick={
-                          obj.func
-                            ? () => {
-                              handleDrawerClose();
-                              obj.func();
-                            }
-                            : handleDrawerClose
-                        }
-                        sx={{ display: "flex", justifyContent: "flex-start" }}
-                      >
-                        {obj.title}
-                      </SecondaryButton>
-                    </Link>
-                  ) : (
-                    <SecondaryButton
-                      startIcon={obj.icon}
-                      fullWidth
-                      onClick={
-                        obj.func
-                          ? () => {
-                            handleDrawerClose();
-                            obj.func();
-                          }
-                          : handleDrawerClose
-                      }
-                      sx={{ display: "flex", justifyContent: "flex-start" }}
-                    >
-                      {obj.title}
-                    </SecondaryButton>
-                  )}
-                </>
-              )}
-            </React.Fragment>
+          {getNavLinks(isAuth).map(({ title, link, Icon }) => (
+            <Link key={title} to={link}>
+              <SecondaryButton
+                startIcon={<Icon />}
+                fullWidth
+                onClick={handleDrawerClose}
+                sx={{ display: "flex", justifyContent: "flex-start" }}
+              >
+                {title}
+              </SecondaryButton>
+            </Link>
           ))}
+          {isAuth && (
+            <SecondaryButton
+              startIcon={<LogoutIcon />}
+              fullWidth
+              onClick={() => {
+                handleDrawerClose();
+                onClickLogout();
+              }}
+              sx={{ display: "flex", justifyContent: "flex-start" }}
+            >
+              Log out
+            </SecondaryButton>
+          )}
         </Box>
 
         <MainButton fullWidth onClick={handleDrawerClose}>

@@ -1,4 +1,4 @@
-import { Avatar, Box, Checkbox, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, Typography, useMediaQuery, useTheme } from '@mui/material'
+import { Avatar, Box, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Typography, useMediaQuery, useTheme } from '@mui/material'
 import { useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
@@ -13,6 +13,8 @@ import { format as formatDate } from 'date-fns'
 import DropdownMenu from '../../components/_customMUI/DropdownMenu'
 import MainButton from '../../components/Buttons/MainButton'
 import SortableTypeItem from './SortableTypeItem'
+import SortableStatusItem from './SortableStatusItem'
+import useStatusOrder from '../../hooks/useStatusOrder'
 import SortableRatingBlock from './SortableRatingBlock'
 import { getContrastText } from '../../utils/ratingSystem'
 
@@ -69,9 +71,7 @@ function ProfilePage() {
     const userTypes = user?.typeCustom || []
     const userRatingSystem = user?.ratingSystem || []
 
-    // Coloring folder icons by status is off by default. Applied immediately (optimistic), rolled back on
-    // error.
-    const colorFolderIcons = Boolean(user?.colorFolderIcons)
+    const statusOrder = useStatusOrder()
 
     // Site-wide date format. The sample has a day > 12 so dd/MM and MM/dd differ at a glance.
     const dateFormat = useSelector((state) => state.config.dateFormat)
@@ -81,13 +81,15 @@ function ProfilePage() {
         // authData is updated too so App doesn't treat this as a change from another device.
         dispatch(updateUserData({ dateFormat: value }))
     }
-    const handleToggleColorFolderIcons = async (checked) => {
-        dispatch(updateUserData({ colorFolderIcons: checked }))
+    const handleStatusDragEnd = async ({ active, over }) => {
+        if (!over || active.id === over.id) return
+        const next = arrayMove(statusOrder, statusOrder.indexOf(active.id), statusOrder.indexOf(over.id))
+        dispatch(updateUserData({ statusOrder: next }))
         try {
-            await instance.patch('/auth/settings', { colorFolderIcons: checked })
+            await instance.patch('/auth/settings', { statusOrder: next })
         } catch (err) {
             console.warn(err)
-            dispatch(updateUserData({ colorFolderIcons: !checked }))
+            dispatch(updateUserData({ statusOrder }))
             alertError(err)
         }
     }
@@ -532,26 +534,6 @@ function ProfilePage() {
                 <Typography variant="h6" sx={sectionTitleSx}>
                     Appearance
                 </Typography>
-                <FormControlLabel
-                    control={
-                        <Checkbox
-                            checked={colorFolderIcons}
-                            onChange={(e) => handleToggleColorFolderIcons(e.target.checked)}
-                        />
-                    }
-                    label={
-                        <Box>
-                            <Typography variant="body1" sx={{ color: 'text.main' }}>
-                                Color folder icons by status
-                            </Typography>
-                            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                                Folders in the sidebar get the color of their status. Folders without a status stay default.
-                            </Typography>
-                        </Box>
-                    }
-                    sx={{ alignItems: 'flex-start', m: 0, gap: 1 }}
-                />
-
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
                     <Box>
                         <Typography variant="body1" sx={{ color: 'text.main' }}>
@@ -589,6 +571,25 @@ function ProfilePage() {
                         )}
                     />
                 </Box>
+            </Box>
+
+            {/* STATUS ORDER */}
+            <Box sx={cardSx}>
+                <Box>
+                    <Typography variant="h6" sx={sectionTitleSx}>
+                        Status order
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
+                        Drag to reorder. Used in the add dialog, menus and My list.
+                    </Typography>
+                </Box>
+                <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleStatusDragEnd}>
+                    <SortableContext items={statusOrder} strategy={verticalListSortingStrategy}>
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                            {statusOrder.map((status) => <SortableStatusItem key={status} status={status} />)}
+                        </Box>
+                    </SortableContext>
+                </DndContext>
             </Box>
 
             {/* CUSTOM TYPES */}

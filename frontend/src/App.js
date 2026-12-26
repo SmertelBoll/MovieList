@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import Header from './components/Header/Header'
 import Footer from './components/Footer'
 import ScrollToTopButton from './components/Buttons/ScrollToTopButton'
@@ -16,8 +16,7 @@ import ActorPage from "./pages/Info/ActorPage";
 import CrewPage from "./pages/Info/CrewPage";
 import CompanyPage from "./pages/Info/CompanyPage";
 import GenrePage from "./pages/Info/GenrePage";
-import FolderPage from "./pages/SingleFolder/FolderPage";
-import FoldersPage from "./pages/Folders/FoldersPage";
+import ListPage from "./pages/List/ListPage";
 import ProfilePage from "./pages/Profile/ProfilePage";
 import UpdatesPage from "./pages/Updates/UpdatesPage";
 import StatsPage from "./pages/Stats/StatsPage";
@@ -32,6 +31,8 @@ import CenteredState from './components/CenteredState'
 import SyncStatus from './components/SyncStatus'
 import { kvGet, kvSet } from './utils/idb'
 import { setSyncUser } from './utils/sync'
+import { syncAired } from './utils/airedSync'
+import { getTmdbLanguage } from './utils/languages'
 
 function App() {
   const dispatch = useDispatch();
@@ -54,7 +55,11 @@ function App() {
     if (authData.language) dispatch(setLanguage(authData.language));
   }, [authData, dispatch]);
 
-  // Saved-items index: where each movie/tv lives. Loaded after login, refreshed on every folder/item change
+  const language = useSelector((state) => state.config.language);
+  const languageRef = useRef(language);
+  languageRef.current = language;
+
+  // Saved-items index: status of each movie/tv. Loaded after login, refreshed on every item change
   // (axios fires an event).
   const isAuth = Boolean(authData);
   const userId = authData?._id;
@@ -72,6 +77,7 @@ function App() {
 
     let cancelled = false;
     let retryTimer = null;
+    let airedTimer = null;
     const key = `saved:${userId}`;
 
     // The index is also kept on disk: the last known one shows while the server wakes up. If the server doesn't
@@ -82,7 +88,12 @@ function App() {
     const load = (attempt = 0) => {
       dispatch(fetchSaved())
         .unwrap()
-        .then((fresh) => kvSet(key, fresh))
+        .then((fresh) => {
+          kvSet(key, fresh);
+          // Later, so it doesn't compete with the page's own requests
+          clearTimeout(airedTimer);
+          if (!cancelled) airedTimer = setTimeout(() => syncAired(userId, fresh, getTmdbLanguage(languageRef.current)), 5000);
+        })
         .catch(() => {
           if (!cancelled && attempt < 8) retryTimer = setTimeout(() => load(attempt + 1), 8000);
         });
@@ -100,6 +111,7 @@ function App() {
       cancelled = true;
       clearTimeout(timer);
       clearTimeout(retryTimer);
+      clearTimeout(airedTimer);
       window.removeEventListener(SAVED_CHANGED_EVENT, onChanged);
     };
   }, [isAuth, userId, dispatch]);
@@ -144,8 +156,8 @@ function App() {
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/updates" element={<UpdatesPage />} />
               <Route path="/stats" element={<StatsPage />} />
-              <Route path="/folders" element={<FoldersPage />} />
-              <Route path="/folders/:folderName" element={<FolderPage />} />
+              <Route path="/list" element={<ListPage />} />
+              <Route path="/folders/*" element={<Navigate to="/list" replace />} />
               <Route path="/register" element={<RegistrationForm />} />
               <Route path="/login" element={<LoginForm />} />
               <Route path="*" element={<NotFound />} />

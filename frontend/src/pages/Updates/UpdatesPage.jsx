@@ -9,7 +9,7 @@ import { alertError } from '../../alerts'
 import { getTmdbLanguage } from '../../utils/languages'
 import { cacheGet, cacheSet, isFresh } from '../../utils/tmdbCache'
 import { toDateOnlyISO } from '../../utils/dates'
-import { FOLDER_STATUSES, getBestStatus } from '../../utils/folderStatus'
+import { hasAiredCounts, slimTv } from '../../utils/airedEpisodes'
 import { fetchSavedDoc } from '../../utils/savedItems'
 import { getTags } from '../../utils/tags'
 import { NO_TAG, setViewMode } from '../../redux/slices/ConfigSlice'
@@ -20,8 +20,8 @@ import SeasonEpisodeDialog from '../../components/SeasonEpisodeDialog/SeasonEpis
 import MarkWatchedDialog from '../../components/MarkWatchedDialog/MarkWatchedDialog'
 import UpdateRow from './UpdateRow'
 import {
-    SEED_STATUSES, VIEWS, isCollectionVisible, getMute, todayIso,
-    slimTv, slimCollection, buildTvRow, mergeTvRow, buildCollectionRow, mergeCollectionRow, collectionTotals,
+    DROPPED_SEED_STATUSES, SEED_STATUSES, VIEWS, isCollectionVisible, getMute, todayIso,
+    slimCollection, buildTvRow, mergeTvRow, buildCollectionRow, mergeCollectionRow, collectionTotals,
 } from './buildRows'
 import { tmdbGet as tmdbRequest } from '../../utils/tmdbApi'
 import CenteredState from '../../components/CenteredState'
@@ -69,7 +69,7 @@ function UpdatesPage() {
     const userId = useSelector((state) => state.auth.data?._id)
     const { language, typeTMDB, customTypes, viewMode } = useSelector((state) => state.config)
     const tmdbLanguage = getTmdbLanguage(language)
-    // Where each copy lives (saved index): needed to compute a part's status after an edit
+    // Copies of each title (saved index): needed after a delete
     const savedIndex = useSelector((state) => state.saved.byKey)
     // Franchises the user stopped following. A ref, so the load effect reads the current list without re-running when
     // it changes.
@@ -91,22 +91,10 @@ function UpdatesPage() {
     const [nameSortBy, setNameSortBy] = useState('Recently watched')
     const [sortDirection, setSortDirection] = useState(SORT_OPTIONS['Recently watched'].order)
 
-    const [folders, setFolders] = useState([])
-    const [isGetFolders, setIsGetFolders] = useState(true)
-
-    const [movieDialog, setMovieDialog] = useState(null) // { mode, item, folder }
+    const [movieDialog, setMovieDialog] = useState(null) // { mode, item }
     const [episodeDialog, setEpisodeDialog] = useState(null) // { row, seasonNumber, episode, initial }
 
     const tmdbGet = useCallback((path, params = {}) => tmdbRequest(path, { language: tmdbLanguage, ...params }), [tmdbLanguage])
-
-    useEffect(() => {
-        if (isGetFolders && isAuth) {
-            instance.get('/folders')
-                .then((res) => setFolders(res.data.results))
-                .catch((err) => { console.warn(err); alertError(err) })
-            setIsGetFolders(false)
-        }
-    }, [isGetFolders, isAuth])
 
     const [refresh, setRefresh] = useState(null)
 
@@ -138,14 +126,13 @@ function UpdatesPage() {
 
             const savedByTmdbId = new Map(movies.map((m) => [m.tmdbId, m]))
 
-            // Seed: only watching/watched. A franchise with nothing watched (all planned or dropped) doesn't appear. The
-            // Dropped view is series only.
-            const seeds = view === VIEWS.DROPPED ? [] : movies.filter((m) => SEED_STATUSES.has(m.status))
+            const seedStatuses = view === VIEWS.DROPPED ? DROPPED_SEED_STATUSES : SEED_STATUSES
+            const seeds = movies.filter((m) => seedStatuses.has(m.status))
 
             // 2) TMDB metadata: draw from the cache at once (even stale), refresh missing/expired entries in
             // the background.
             // The "Skipped" view lists everything even when nothing is new: muted franchises (that's where they
-            // are followed again) and series from the Skipped folder.
+            // are followed again) and skipped series.
             const isShown = (row) => (row.kind === 'collection' ? isCollectionVisible(view, row, mutedRef.current) : true)
                 && (view === VIEWS.MUTED || row.unwatchedCount > 0)
             const rowsByKey = new Map()
@@ -158,7 +145,7 @@ function UpdatesPage() {
                     const row = buildTvRow(entry, cached.d)
                     if (isShown(row)) rowsByKey.set(row.key, row)
                 }
-                if (!isFresh('tv', cached)) tasks.push({ type: 'tv', entry })
+                if (!isFresh('tv', cached) || !hasAiredCounts(cached.d)) tasks.push({ type: 'tv', entry })
             }
 
             for (const seed of seeds) {
@@ -250,7 +237,7 @@ function UpdatesPage() {
             flush()
         }
 
-        // 1) User-saved data (watched, folders, ratings) comes from the backend; its last answer is kept on the device
+        // 1) User-saved data (watched, statuses, ratings) comes from the backend; its last answer is kept on the device
         // and shown first, so the page opens at once even while the backend is still waking up.
         readThrough({
             key: `updates:${userId}:${view}`,
@@ -387,7 +374,6 @@ function UpdatesPage() {
         setMovieDialog({
             mode: 'add',
             item: { id: part.id, title: part.title, media_type: 'movie', tmdbType: 'movie' },
-            folder: false,
         })
     }, [])
 
@@ -400,6 +386,7 @@ function UpdatesPage() {
                 mode: 'edit',
                 item: {
                     _id: copy.mongoId,
+                    status: doc.status,
                     id: part.id,
                     title: part.title,
                     media_type: 'movie',
@@ -409,27 +396,20 @@ function UpdatesPage() {
                     dateAdded: doc.dateAdded || null,
                     customType: getTags(doc.customType),
                 },
-                // Take the full folder object from the list: the sidebar highlights by order, so the name
-                // alone isn't enough.
-                folder: folders.find((f) => f.name === copy.folderName) || false,
             })
         } catch (err) {
             console.warn(err)
             alertError(err)
         }
-    }, [folders])
+    }, [])
 
     const handleMovieSaved = useCallback((updated) => {
         setMovieDialog((dialog) => {
             if (!dialog) return null
-            // There may be several copies: the part's status is the strongest among them; the edited copy is
-            // now in the chosen folder, the rest stay as they were.
             const editedId = updated?._id || dialog.item._id
-            const others = (savedIndex[`movie:${dialog.item.id}`] || []).filter((c) => c.mongoId !== editedId)
             patchMoviePart(dialog.item.id, () => ({
-                status: getBestStatus([...others.map((c) => c.status), dialog.folder?.status || null]),
+                status: updated?.status || null,
                 mongoId: editedId || null,
-                folderName: dialog.folder?.name || null,
                 saved: {
                     rating: updated?.rating ?? null,
                     comment: updated?.comment || '',
@@ -439,16 +419,15 @@ function UpdatesPage() {
             }))
             return null
         })
-    }, [patchMoviePart, savedIndex])
+    }, [patchMoviePart])
 
     // Deleted from the edit dialog: the part stays in the "new" list, status from the remaining copies.
     const handleMovieDeleted = useCallback(() => {
         if (!movieDialog) return
         const others = (savedIndex[`movie:${movieDialog.item.id}`] || []).filter((c) => c.mongoId !== movieDialog.item._id)
         patchMoviePart(movieDialog.item.id, () => ({
-            status: getBestStatus(others.map((c) => c.status)),
+            status: others[0]?.status || null,
             mongoId: others[0]?.mongoId || null,
-            folderName: others[0]?.folderName || null,
             saved: null,
         }))
     }, [movieDialog, savedIndex, patchMoviePart])
@@ -555,7 +534,7 @@ function UpdatesPage() {
                         {isWaiting
                             ? 'Loading…'
                             : sortedRows.length === 0
-                            ? (isDroppedView ? 'No dropped series with new episodes' : isMutedView ? 'Nothing is muted or skipped' : 'Everything you are watching is up to date')
+                            ? (isDroppedView ? 'No dropped titles with something new' : isMutedView ? 'Nothing is muted or skipped' : 'Everything you are watching is up to date')
                             : isMutedView
                             ? `${sortedRows.length} ${sortedRows.length === 1 ? 'title' : 'titles'}${refresh ? ' · updating…' : ''}`
                             : `${totalNew} new in ${titlesWithNew} ${titlesWithNew === 1 ? 'title' : 'titles'}${refresh ? ' · updating…' : ''}`}
@@ -608,15 +587,15 @@ function UpdatesPage() {
                     <Typography variant="body1" color="text.secondary" textAlign="center">
                         {isDroppedView ? (
                             <>
-                                Nothing here. Series from folders with the "Dropped" status that have new episodes will appear here.
+                                Nothing here. Dropped series with new episodes and franchises with a dropped movie will appear here.
                             </>
                         ) : isMutedView ? (
                             <>
-                                Nothing here. Movie franchises you stop following and series from the "Skipped" folder will appear here.
+                                Nothing here. Movie franchises you stop following and skipped series will appear here.
                             </>
                         ) : (
                             <>
-                                Nothing new. Add movies or shows to a folder with the "Watching" or "Watched" status and come back later.
+                                Nothing new. Mark movies or shows as "Watching" or "Watched" and come back later.
                             </>
                         )}
                     </Typography>
@@ -644,14 +623,9 @@ function UpdatesPage() {
                 isOpenDialogAdd={movieDialog?.mode === 'add'}
                 isOpenDialogEdit={movieDialog?.mode === 'edit'}
                 handleCloseDialog={() => setMovieDialog(null)}
-                selectedFolder={movieDialog?.folder ?? false}
-                setSelectedFolder={(folder) => setMovieDialog((prev) => (prev ? { ...prev, folder } : prev))}
                 selectedItem={movieDialog?.item ?? {}}
                 onSaved={handleMovieSaved}
                 onAfterDelete={handleMovieDeleted}
-                folders={folders}
-                setFolders={setFolders}
-                setIsGetFolders={setIsGetFolders}
             />
 
             <MarkWatchedDialog

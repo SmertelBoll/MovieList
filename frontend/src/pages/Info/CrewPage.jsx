@@ -2,8 +2,6 @@ import { Box, Typography, Chip, Grid2, Card, CardMedia, CardContent } from '@mui
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { selectIsAuth } from '../../redux/slices/AuthSlice'
-import instance from '../../axios'
 import { alertError } from '../../alerts'
 import GeneralItemList from '../../components/GereralItemList/GeneralItemList'
 import { getTmdbLanguage } from '../../utils/languages'
@@ -19,15 +17,11 @@ import CenteredState from '../../components/CenteredState'
 
 function CrewPage() {
     const { id } = useParams()
-    const isAuth = useSelector(selectIsAuth)
     const { typeTMDB, language } = useSelector((state) => state.config);
     const tmdbLanguage = getTmdbLanguage(language);
 
     const [crew, setCrew] = useState(null)
     const [isLoading, setIsLoading] = useState(true)
-
-    const [folders, setFolders] = useState([])
-    const [isGetFolders, setIsGetFolders] = useState(true)
 
 
     useEffect(() => {
@@ -44,21 +38,6 @@ function CrewPage() {
                 setIsLoading(false)
             })
     }, [id, tmdbLanguage])
-
-    useEffect(() => {
-        if (isGetFolders && isAuth) {
-            instance
-                .get(`/folders`)
-                .then((res) => {
-                    setFolders(res.data.results)
-                })
-                .catch((err) => {
-                    console.warn(err)
-                    alertError(err)
-                })
-            setIsGetFolders(false)
-        }
-    }, [isGetFolders])
 
     const crewCredits = crew?.combined_credits?.crew || []
 
@@ -186,9 +165,6 @@ function CrewPage() {
 
                     {/* Filmography Section */}
                     <GeneralItemList
-                        folders={folders}
-                        setFolders={setFolders}
-                        setIsGetFolders={setIsGetFolders}
                         dbType="tmdb"
                         urlParams={false}
                         isPreperedData={true}

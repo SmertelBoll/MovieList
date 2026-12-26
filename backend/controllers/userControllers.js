@@ -6,7 +6,7 @@ dotenv.config();
 import UserModel from "../models/user.js";
 import MovieModel from "../models/movie.js";
 import TvModel from "../models/tv.js";
-import FolderModel, { DEFAULT_FOLDERS } from "../models/folder.js";
+import { STATUS_VALUES } from "../utils/statuses.js";
 import { destroyImage } from "./imageControllers.js";
 
 const bcrypt_salt = process.env.BCRYPT_SALT;
@@ -39,15 +39,6 @@ export const registerUser = async (req, res) => {
     });
 
     const user = await doc.save();
-
-    // Don't fail here: the user already exists and email is unique, so failing would block re-registration.
-    try {
-      await FolderModel.insertMany(
-        DEFAULT_FOLDERS.map((folder) => ({ ...folder, user: user._id }))
-      );
-    } catch (folderError) {
-      console.log("failed to create default folders:", folderError);
-    }
 
     const token = jwt.sign(
       {
@@ -364,9 +355,13 @@ export const unmuteCollection = async (req, res) => {
 // Keep in sync with DATE_FORMATS in frontend/src/utils/dateFormats.js
 const ALLOWED_DATE_FORMATS = ["MM/dd/yyyy", "dd.MM.yyyy", "dd/MM/yyyy", "dd-MM-yyyy", "yyyy-MM-dd", "yyyy.MM.dd"];
 
+// A valid order names every status exactly once.
+const isStatusOrder = (value) =>
+  Array.isArray(value) && value.length === STATUS_VALUES.length && STATUS_VALUES.every((status) => value.includes(status));
+
 export const updateSettings = async (req, res) => {
   try {
-    const { themeMode, language, typeCustom, ratingSystem, colorFolderIcons, dateFormat } = req.body;
+    const { themeMode, language, typeCustom, ratingSystem, statusOrder, dateFormat } = req.body;
 
     if (Array.isArray(typeCustom) && typeCustom.some((t) => typeof t === "string" && t.length > 100)) {
       return res.status(400).json({ title: "Tag error", message: "tag name must be at most 100 characters" });
@@ -399,7 +394,7 @@ export const updateSettings = async (req, res) => {
         typeCustom,
         ratingSystem: normalizedRatingSystem,
         // Only valid values are applied; anything else leaves the field untouched.
-        colorFolderIcons: typeof colorFolderIcons === "boolean" ? colorFolderIcons : undefined,
+        statusOrder: isStatusOrder(statusOrder) ? statusOrder : undefined,
         dateFormat: ALLOWED_DATE_FORMATS.includes(dateFormat) ? dateFormat : undefined,
       },
       { new: true }

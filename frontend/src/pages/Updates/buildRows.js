@@ -1,24 +1,24 @@
 // Builds the Updates rows from backend data (what's saved) and TMDB metadata (what exists).
 // Pure functions, no requests: they work from the cache and from fresh responses.
 
-import { FOLDER_STATUSES } from '../../utils/folderStatus'
+import { STATUSES } from '../../utils/status'
 import { cleanCollectionName } from '../../utils/tmdb'
 
-// A collection enters the list only if something from it was watched; watching counts: it's what introduces a
-// franchise.
-export const SEED_STATUSES = new Set([FOLDER_STATUSES.WATCHING, FOLDER_STATUSES.WATCHED])
+// What brings a collection into the list: a movie watched, being watched or skipped (the next parts are still of
+// interest). One dropped movie takes the whole collection to the Dropped view.
+export const SEED_STATUSES = new Set([STATUSES.WATCHING, STATUSES.WATCHED, STATUSES.SKIPPED])
+export const DROPPED_SEED_STATUSES = new Set([STATUSES.DROPPED])
 
 // Handled = not new: watched, dropped, skipped. watching/planned are not handled, so they stay in the counters
 // (watching is both seed and "new").
 export const HANDLED_STATUSES = new Set([
-    FOLDER_STATUSES.WATCHED,
-    FOLDER_STATUSES.DROPPED,
-    FOLDER_STATUSES.SKIPPED,
+    STATUSES.WATCHED,
+    STATUSES.DROPPED,
+    STATUSES.SKIPPED,
 ])
 
-// Modes: normal ("new releases"), dropped (series from dropped folders) and muted, shown as "Skipped": franchises
-// the user stopped following plus series from the Skipped folder. A dropped movie doesn't stop its franchise from
-// being followed: it just counts as handled.
+// Modes: normal ("new releases"), dropped (dropped series and franchises with a dropped movie) and muted, shown as
+// "Skipped": franchises the user stopped following plus skipped series.
 export const VIEWS = { ACTIVE: 'active', DROPPED: 'dropped', MUTED: 'muted' }
 
 // A franchise the user stopped following (user.mutedCollections): forever, or until a part is released after the day
@@ -27,27 +27,12 @@ export const getMute = (mutedCollections, collectionId) => mutedCollections.find
 export const isMuted = (mute, parts) =>
     Boolean(mute) && (mute.mode === 'forever' || !parts.some((p) => !p.upcoming && p.releaseDate > mute.mutedAt))
 
-// Collections are movies only, and the Dropped view is for series.
 export function isCollectionVisible(view, row, mutedCollections) {
-    if (view === VIEWS.DROPPED) return false
+    const isDropped = row.parts.some((p) => p.status === STATUSES.DROPPED)
+    if (view === VIEWS.DROPPED || isDropped) return view === VIEWS.DROPPED && isDropped
     const muted = isMuted(getMute(mutedCollections, row.id), row.parts)
     return view === VIEWS.MUTED ? muted : !muted
 }
-
-export const slimTv = (data) => ({
-    name: data.name,
-    posterPath: data.poster_path,
-    status: data.status,
-    seasons: (data.seasons || [])
-        .filter((s) => s.season_number > 0 && s.episode_count > 0)
-        .map((s) => ({
-            seasonNumber: s.season_number,
-            name: s.name,
-            posterPath: s.poster_path,
-            airDate: s.air_date || '',
-            episodeCount: s.episode_count,
-        })),
-})
 
 // Released = has a date that isn't in the future. Timeline shows other parts as SOON; Updates neither shows nor counts
 // them.
@@ -90,7 +75,12 @@ const toMs = (value) => {
 const latestDateOf = (items, dateOf) => items.reduce((max, item) => (dateOf(item) > max ? dateOf(item) : max), '')
 
 export function buildTvRow(entry, meta) {
-    const seasons = meta.seasons.filter((s) => isSeasonReleased(s.airDate)).map((s) => {
+    // Only released episodes count as new. Entries cached by an older version have no airedCount.
+    const released = meta.seasons
+        .filter((s) => isSeasonReleased(s.airDate))
+        .map((s) => ({ ...s, episodeCount: s.airedCount ?? s.episodeCount }))
+        .filter((s) => s.episodeCount > 0)
+    const seasons = released.map((s) => {
         const watchedEpisodes = entry.watched[String(s.seasonNumber)] || {}
         const unwatchedCount = Math.max(0, s.episodeCount - Object.keys(watchedEpisodes).length)
         return { ...s, watchedEpisodes, unwatchedCount }
@@ -100,7 +90,6 @@ export function buildTvRow(entry, meta) {
         kind: 'tv',
         id: entry.tmdbId,
         mongoId: entry.mongoId,
-        folderName: entry.folderName,
         copies: entry.copies,
         customTypes: entry.customTypes || [],
         title: meta.name,
@@ -143,14 +132,12 @@ export function buildCollectionRow(meta, savedByTmdbId) {
             upcoming: !isReleased(part.releaseDate),
             status: saved?.status || null,
             mongoId: saved?.mongoId || null,
-            folderName: saved?.folderName || null,
             saved: saved || null,
         }
     })
-    // Planned parts don't count as activity: their dateAdded is when they were added to a folder, not
-    // watched.
+    // Planned parts don't count as activity: their dateAdded is when they were planned, not watched.
     const lastActivity = Math.max(0, ...parts
-        .filter((p) => p.status && p.status !== FOLDER_STATUSES.PLANNED)
+        .filter((p) => p.status && p.status !== STATUSES.PLANNED)
         .map((p) => toMs(p.saved?.dateAdded)))
     return { key: `collection-${meta.id}`, kind: 'collection', id: meta.id, title: cleanCollectionName(meta.name), posterPath: meta.posterPath, parts, lastActivity, ...collectionTotals(parts) }
 }
@@ -169,4 +156,4 @@ export function mergeCollectionRow(existing, fresh) {
     return { ...existing, title: fresh.title, posterPath: fresh.posterPath, parts, ...collectionTotals(parts) }
 }
 
-const pickState = ({ status, mongoId, folderName, saved }) => ({ status, mongoId, folderName, saved })
+const pickState = ({ status, mongoId, saved }) => ({ status, mongoId, saved })

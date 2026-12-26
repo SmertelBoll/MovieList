@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { STATUSES, STATUS_VALUES } from "../utils/statuses.js";
 
 const EpisodeSchema = new mongoose.Schema(
     {
@@ -39,7 +40,11 @@ const TvSchema = new mongoose.Schema(
         rating: { type: Number },
         comment: { type: String },
 
-        // Nested seasons (not created automatically when adding to a folder).
+        status: { type: String, enum: STATUS_VALUES, default: STATUSES.PLANNED },
+        // Released episodes per season as TMDB counts them, reported by the client (the server has no TMDB key).
+        airedSeasons: { type: [{ _id: false, season: Number, episodes: Number }], default: [] },
+
+        // Nested seasons (not created automatically when adding).
         seasons: { type: [SeasonSchema], default: [] },
 
         // Tags: the field is still named customType but holds an array of strings.

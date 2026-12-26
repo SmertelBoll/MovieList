@@ -1,32 +1,21 @@
-import FolderModel from "../models/folder.js";
 import TvModel from "../models/tv.js";
-import mongoose from "mongoose";
+import { isStatus } from "../utils/statuses.js";
+import { getHandledEpisodes, setTvStatus } from "../utils/itemStatus.js";
 import { normalizeTags } from "../utils/tags.js";
 
-
-export const addTvToFolder = async (req, res) => {
+export const addTv = async (req, res) => {
   try {
     const userId = req.userId;
+    const { status, tmdbId, tmdbTitle, language, dateAdded, rating, comment, customType } = req.body;
 
-    const {
-      folderName,
-      tmdbId,
-      tmdbTitle,
-      language,
-      dateAdded,
-      rating,
-      comment,
-      customType
-    } = req.body;
-
-    if (!folderName) {
-      return res.status(400).json({ title: "Folder error", message: "no folder selected" });
+    if (!isStatus(status)) {
+      return res.status(400).json({ title: "Status error", message: "no status selected" });
     }
     if (!tmdbId) {
-      return res.status(400).json({ title: "Folder error", message: "no item selected" });
+      return res.status(400).json({ title: "Status error", message: "no item selected" });
     }
 
-    const doc = new TvModel({
+    const item = await new TvModel({
       tmdbId,
       tmdbTitle,
       language,
@@ -34,116 +23,139 @@ export const addTvToFolder = async (req, res) => {
       rating,
       comment,
       customType: normalizeTags(customType),
+      status,
       user: userId
-    });
+    }).save();
+    const finalStatus = await setTvStatus(userId, item.tmdbId, status);
 
-    const item = await doc.save();
-
-    const updatedFolder = await FolderModel.findOneAndUpdate(
-      { name: folderName, user: userId },
-      { $push: { folderElements: { itemId: item._id, itemModel: "Tv" } } },
-      { new: true }
-    );
-
-    if (!updatedFolder) {
-      return res.status(404).json({ title: "Folder error", message: "folder not found" });
-    }
-
-    res.json({
-      success: true,
-      results: item
-    });
+    res.json({ success: true, results: { ...item.toObject(), status: finalStatus } });
   } catch (error) {
     console.log(error);
-    res.status(500).json({ title: "Folder error", message: "failed to add movie" });
+    res.status(500).json({ title: "Save error", message: "failed to add TV show" });
   }
 };
 
 export const updateTvByMongoId = async (req, res) => {
   try {
     const userId = req.userId;
-    const mongoId = req.params.mongoId;
+    const { status, dateAdded, rating, comment, customType } = req.body;
 
-    const {
-      folderName,
-      dateAdded,
-      rating,
-      comment,
-      customType
-    } = req.body;
+    if (status !== undefined && !isStatus(status)) {
+      return res.status(400).json({ title: "Status error", message: "unknown status" });
+    }
 
-    let updatedItem = await TvModel.findOneAndUpdate(
-      { _id: mongoId, user: userId },
+    const item = await TvModel.findOneAndUpdate(
+      { _id: req.params.mongoId, user: userId },
       // Tags: omitted = unchanged, [] = clear.
       { rating, comment, dateAdded, customType: customType === undefined ? undefined : normalizeTags(customType) },
       { new: true }
     );
-
-    if (!updatedItem) {
+    if (!item) {
       return res.status(404).json({ title: "Update error", message: "item not found" });
     }
+    const finalStatus = status ? await setTvStatus(userId, item.tmdbId, status) : item.status;
 
-    if (folderName) {
-      const currentFolder = await FolderModel.findOne({
-        user: userId,
-        "folderElements.itemId": mongoId
-      });
-
-
-      if (currentFolder && currentFolder.name !== folderName) {
-        const folderElement = currentFolder.folderElements.find(el => el.itemId.toString() === mongoId);
-
-        await FolderModel.updateOne(
-          { _id: currentFolder._id },
-          { $pull: { folderElements: { itemId: mongoId } } }
-        );
-
-        await FolderModel.findOneAndUpdate(
-          { name: folderName, user: userId },
-          { $push: { folderElements: { itemId: mongoId, itemModel: folderElement.itemModel } } }
-        );
-      }
-    }
-
-    res.json({
-      success: true,
-      results: updatedItem
-    });
+    res.json({ success: true, results: { ...item.toObject(), status: finalStatus } });
   } catch (error) {
     console.log(error);
     res.status(500).json({ title: "Update error", message: "failed to update item" });
   }
 };
 
-export const removeTvFromFolder = async (req, res) => {
+export const removeTv = async (req, res) => {
   try {
-    const userId = req.userId;
-    const { mongoId, folderName } = req.body;
-
-    console.log(mongoId, folderName)
-
-    if (!mongoId || !folderName) {
+    const { mongoId } = req.body;
+    if (!mongoId) {
       return res.status(400).json({ title: "Delete error", message: "insufficient data" });
     }
 
-    const folder = await FolderModel.findOneAndUpdate(
-      { name: folderName, user: userId },
-      { $pull: { folderElements: { itemId: mongoId } } },
-      { new: true }
-    );
-
-    if (!folder) {
-      return res.status(404).json({ title: "Delete error", message: "folder not found" });
+    const item = await TvModel.findOneAndDelete({ _id: mongoId, user: req.userId });
+    if (!item) {
+      return res.status(404).json({ title: "Delete error", message: "item not found" });
     }
+    // The remaining copy may have fewer watched episodes.
+    await setTvStatus(req.userId, item.tmdbId);
 
-    const deleteItemResult = await TvModel.findOneAndDelete({ _id: mongoId, user: userId });
-
-    res.json({
-      success: true,
-    });
+    res.json({ success: true });
   } catch (error) {
     console.log(error);
     res.status(500).json({ title: "Delete error", message: "failed to remove item" });
+  }
+};
+
+const cleanAired = (seasons) => (Array.isArray(seasons) ? seasons : [])
+  .map((s) => ({ season: Number(s?.season), episodes: Number(s?.episodes) }))
+  .filter((s) => Number.isInteger(s.season) && s.season > 0 && Number.isInteger(s.episodes) && s.episodes > 0);
+
+// Released episodes from TMDB: a watched series with new ones moves to watching.
+export const reportAired = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const items = (Array.isArray(req.body?.items) ? req.body.items : []).slice(0, 1000)
+      .map((item) => ({ tmdbId: Number(item?.tmdbId), airedSeasons: cleanAired(item?.seasons) }))
+      .filter((item) => Number.isInteger(item.tmdbId) && item.airedSeasons.length > 0);
+
+    if (items.length) {
+      await TvModel.bulkWrite(items.map(({ tmdbId, airedSeasons }) => ({
+        updateMany: { filter: { user: userId, tmdbId }, update: { $set: { airedSeasons } }, timestamps: false },
+      })), { ordered: false });
+      for (const { tmdbId } of items) await setTvStatus(userId, tmdbId);
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ title: "Status error", message: "failed to refresh statuses" });
+  }
+};
+
+// "Watched" chosen by hand: marks the given episodes, then the status follows from them.
+export const markTvWatched = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { seasons, dateAdded } = req.body;
+
+    const tv = await TvModel.findOne({ _id: req.params.mongoId, user: userId });
+    if (!tv) {
+      return res.status(404).json({ title: "Update error", message: "tv not found" });
+    }
+
+    const copies = await TvModel.find({ user: userId, tmdbId: tv.tmdbId }).lean();
+    const handled = getHandledEpisodes(copies);
+    const parsed = dateAdded ? new Date(dateAdded) : null;
+    const watchDate = parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
+    const list = (Array.isArray(seasons) ? seasons : [])
+      .map((s) => ({ season: Number(s?.season), episodes: (Array.isArray(s?.episodes) ? s.episodes : []).map(Number).filter(Number.isInteger) }))
+      .filter((s) => Number.isInteger(s.season) && s.season > 0 && s.episodes.length > 0);
+
+    for (const { season, episodes } of list) {
+      let seasonDoc = tv.seasons.find((s) => s.season === season);
+      if (!seasonDoc) {
+        tv.seasons.push({ season });
+        seasonDoc = tv.seasons[tv.seasons.length - 1];
+      }
+      for (const episode of episodes) {
+        if (handled.has(`${season}-${episode}`)) continue;
+        const episodeDoc = seasonDoc.episodes.find((e) => e.episode === episode);
+        if (episodeDoc) {
+          episodeDoc.watchedCount = 1;
+          if (!episodeDoc.dateAdded) episodeDoc.dateAdded = watchDate;
+        } else {
+          seasonDoc.episodes.push({ episode, watchedCount: 1, dateAdded: watchDate });
+        }
+      }
+    }
+    if (list.length) tv.airedSeasons = list.map(({ season, episodes }) => ({ season, episodes: episodes.length }));
+    await tv.save();
+    if (list.length) {
+      await TvModel.updateMany({ user: userId, tmdbId: tv.tmdbId }, { $set: { airedSeasons: tv.airedSeasons } }, { timestamps: false });
+    }
+    const status = await setTvStatus(userId, tv.tmdbId, "watched");
+
+    res.json({ success: true, results: { ...tv.toObject(), status } });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ title: "Update error", message: "failed to mark the series watched" });
   }
 };
 
@@ -170,6 +182,7 @@ export const updateTvSeason = async (req, res) => {
     seasonDoc.dateAdded = dateAdded;
 
     await tv.save();
+    await setTvStatus(userId, tv.tmdbId);
 
     res.json({
       success: true,
@@ -215,6 +228,7 @@ export const updateTvEpisode = async (req, res) => {
     if (typeof skipped === "boolean") episodeDoc.skipped = skipped;
 
     await tv.save();
+    await setTvStatus(userId, tv.tmdbId);
 
     res.json({
       success: true,
@@ -243,6 +257,7 @@ export const deleteTvEpisode = async (req, res) => {
     if (seasonDoc) {
       seasonDoc.episodes = seasonDoc.episodes.filter(e => e.episode !== episodeNumber);
       await tv.save();
+      await setTvStatus(userId, tv.tmdbId);
     }
 
     res.json({
@@ -269,6 +284,7 @@ export const deleteTvSeason = async (req, res) => {
     const seasonNumber = Number(season);
     tv.seasons = tv.seasons.filter(s => s.season !== seasonNumber);
     await tv.save();
+    await setTvStatus(userId, tv.tmdbId);
 
     res.json({
       success: true,
@@ -318,6 +334,7 @@ export const markSeasonEpisodesWatched = async (req, res) => {
     }
 
     await tv.save();
+    await setTvStatus(userId, tv.tmdbId);
 
     res.json({
       success: true,
@@ -340,17 +357,9 @@ export const getTvByMongoId = async (req, res) => {
       return res.status(404).json({ title: "Not found", message: "Item not found in your database" });
     }
 
-    const folder = await FolderModel.findOne({
-      user: userId,
-      "folderElements.itemId": mongoId
-    }).select("name -_id");
-
     res.json({
       success: true,
-      results: {
-        ...item.toObject(),
-        folderName: folder?.name || null
-      }
+      results: item
     });
   } catch (error) {
     console.log(error);

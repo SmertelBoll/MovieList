@@ -12,11 +12,11 @@ instance.interceptors.request.use((config) => {
   return config;
 });
 
-// Notify the app after any folder/saved-item change so it refreshes the saved index (see App.js).
+// Notify the app after any saved-item change so it refreshes the saved index (see App.js).
 // An event instead of a store import avoids a circular import.
 export const SAVED_CHANGED_EVENT = "movielist:saved-changed";
 const MUTATING = new Set(["post", "patch", "put", "delete"]);
-const SAVED_PATHS = /^\/(movie|tv|folders)(\/|$)/;
+const SAVED_PATHS = /^\/(movie|tv|items)(\/|$)/;
 
 instance.interceptors.response.use((response) => {
   requestEnded(response.status);

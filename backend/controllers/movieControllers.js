@@ -1,32 +1,21 @@
-import FolderModel from "../models/folder.js";
 import MovieModel from "../models/movie.js";
-import mongoose from "mongoose";
+import { isStatus } from "../utils/statuses.js";
+import { setMovieStatus } from "../utils/itemStatus.js";
 import { normalizeTags } from "../utils/tags.js";
 
-
-export const addMovieToFolder = async (req, res) => {
+export const addMovie = async (req, res) => {
   try {
     const userId = req.userId;
+    const { status, tmdbId, tmdbTitle, language, dateAdded, rating, comment, customType } = req.body;
 
-    const {
-      folderName,
-      tmdbId,
-      tmdbTitle,
-      language,
-      dateAdded,
-      rating,
-      comment,
-      customType
-    } = req.body;
-
-    if (!folderName) {
-      return res.status(400).json({ title: "Folder error", message: "no folder selected" });
+    if (!isStatus(status)) {
+      return res.status(400).json({ title: "Status error", message: "no status selected" });
     }
     if (!tmdbId) {
-      return res.status(400).json({ title: "Folder error", message: "no item selected" });
+      return res.status(400).json({ title: "Status error", message: "no item selected" });
     }
 
-    const doc = new MovieModel({
+    const item = await new MovieModel({
       tmdbId,
       tmdbTitle,
       language,
@@ -34,111 +23,58 @@ export const addMovieToFolder = async (req, res) => {
       rating,
       comment,
       customType: normalizeTags(customType),
+      status,
       user: userId
-    });
+    }).save();
+    await setMovieStatus(userId, item.tmdbId, status);
 
-    const item = await doc.save();
-
-    const updatedFolder = await FolderModel.findOneAndUpdate(
-      { name: folderName, user: userId },
-      { $push: { folderElements: { itemId: item._id, itemModel: "Movie" } } },
-      { new: true }
-    );
-
-    if (!updatedFolder) {
-      return res.status(404).json({ title: "Folder error", message: "folder not found" });
-    }
-
-    res.json({
-      success: true,
-      results: item
-    });
+    res.json({ success: true, results: item });
   } catch (error) {
     console.log(error);
-    res.status(500).json({ title: "Folder error", message: "failed to add movie" });
+    res.status(500).json({ title: "Save error", message: "failed to add movie" });
   }
 };
 
 export const updateMovieByMongoId = async (req, res) => {
   try {
     const userId = req.userId;
-    const mongoId = req.params.mongoId;
+    const { status, dateAdded, rating, comment, customType } = req.body;
 
-    const {
-      folderName,
-      dateAdded,
-      rating,
-      comment,
-      customType
-    } = req.body;
+    if (status !== undefined && !isStatus(status)) {
+      return res.status(400).json({ title: "Status error", message: "unknown status" });
+    }
 
-    let updatedItem = await MovieModel.findOneAndUpdate(
-      { _id: mongoId, user: userId },
+    const item = await MovieModel.findOneAndUpdate(
+      { _id: req.params.mongoId, user: userId },
       // Tags: omitted = unchanged, [] = clear.
-      { rating, comment, dateAdded, customType: customType === undefined ? undefined : normalizeTags(customType) },
+      { status, rating, comment, dateAdded, customType: customType === undefined ? undefined : normalizeTags(customType) },
       { new: true }
     );
-
-    if (!updatedItem) {
+    if (!item) {
       return res.status(404).json({ title: "Update error", message: "item not found" });
     }
+    if (status) await setMovieStatus(userId, item.tmdbId, status);
 
-    if (folderName) {
-      const currentFolder = await FolderModel.findOne({
-        user: userId,
-        "folderElements.itemId": mongoId
-      });
-
-
-      if (currentFolder && currentFolder.name !== folderName) {
-        const folderElement = currentFolder.folderElements.find(el => el.itemId.toString() === mongoId);
-
-        await FolderModel.updateOne(
-          { _id: currentFolder._id },
-          { $pull: { folderElements: { itemId: mongoId } } }
-        );
-
-        await FolderModel.findOneAndUpdate(
-          { name: folderName, user: userId },
-          { $push: { folderElements: { itemId: mongoId, itemModel: folderElement.itemModel } } }
-        );
-      }
-    }
-
-    res.json({
-      success: true,
-      results: updatedItem
-    });
+    res.json({ success: true, results: item });
   } catch (error) {
     console.log(error);
     res.status(500).json({ title: "Update error", message: "failed to update item" });
   }
 };
 
-export const removeMovieFromFolder = async (req, res) => {
+export const removeMovie = async (req, res) => {
   try {
-    const userId = req.userId;
-    const { mongoId, folderName } = req.body;
-
-    if (!mongoId || !folderName) {
+    const { mongoId } = req.body;
+    if (!mongoId) {
       return res.status(400).json({ title: "Delete error", message: "insufficient data" });
     }
 
-    const folder = await FolderModel.findOneAndUpdate(
-      { name: folderName, user: userId },
-      { $pull: { folderElements: { itemId: mongoId } } },
-      { new: true }
-    );
-
-    if (!folder) {
-      return res.status(404).json({ title: "Delete error", message: "folder not found" });
+    const item = await MovieModel.findOneAndDelete({ _id: mongoId, user: req.userId });
+    if (!item) {
+      return res.status(404).json({ title: "Delete error", message: "item not found" });
     }
 
-    const deleteItemResult = await MovieModel.findOneAndDelete({ _id: mongoId, user: userId });
-
-    res.json({
-      success: true,
-    });
+    res.json({ success: true });
   } catch (error) {
     console.log(error);
     res.status(500).json({ title: "Delete error", message: "failed to remove item" });
@@ -156,17 +92,9 @@ export const getMovieByMongoId = async (req, res) => {
       return res.status(404).json({ title: "Not found", message: "Item not found in your database" });
     }
 
-    const folder = await FolderModel.findOne({
-      user: userId,
-      "folderElements.itemId": mongoId
-    }).select("name -_id");
-
     res.json({
       success: true,
-      results: {
-        ...item.toObject(),
-        folderName: folder?.name || null
-      }
+      results: item
     });
   } catch (error) {
     console.log(error);

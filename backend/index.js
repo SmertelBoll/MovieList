@@ -11,12 +11,11 @@ import { checkValidationError } from "./utils/checkValidationError.js";
 import { getMe, loginUser, registerUser, updateSettings, updateProfile, deleteCustomType, renameCustomType, updateEmail, updatePassword, muteCollection, unmuteCollection } from "./controllers/userControllers.js";
 import { checkAuth } from "./utils/checkAuth.js";
 import { uploadFile } from "./controllers/imageControllers.js";
-import { folderCreateValidation } from "./validations/folder.js";
 import { getUpdates } from "./controllers/updatesControllers.js";
 import { getStats, saveRuntimes } from "./controllers/statsControllers.js";
-import { createFolder, getFoldersByUser, orderDecrement, orderIncrement, removeFolder, renameFolder, getFoldersByMovie, getFoldersByTV, getItemsFromFolder, getSavedIndex, searchSavedItems, updateFolderImage, updateFolderStatus } from "./controllers/folderControllers.js";
-import { addMovieToFolder, getMovieByTmdbId, getMovieByMongoId, updateMovieByMongoId, removeMovieFromFolder } from "./controllers/movieControllers.js";
-import { addTvToFolder, getTvByTmdbId, getTvByMongoId, removeTvFromFolder, updateTvByMongoId, updateTvSeason, updateTvEpisode, markSeasonEpisodesWatched, deleteTvEpisode, deleteTvSeason } from "./controllers/tvControllers.js";
+import { getItems, getSavedIndex, updateItemStatus } from "./controllers/itemControllers.js";
+import { addMovie, getMovieByTmdbId, getMovieByMongoId, updateMovieByMongoId, removeMovie } from "./controllers/movieControllers.js";
+import { addTv, getTvByTmdbId, getTvByMongoId, removeTv, reportAired, markTvWatched, updateTvByMongoId, updateTvSeason, updateTvEpisode, markSeasonEpisodesWatched, deleteTvEpisode, deleteTvSeason } from "./controllers/tvControllers.js";
 
 const mongoConnection = process.env.MONGO_CONNECTION;
 mongoose
@@ -67,39 +66,29 @@ app.post("/upload", uploadFile);
 
 app.get("/movie/mongo/:mongoId", checkAuth, getMovieByMongoId)
 app.get("/movie/:tmdbId", checkAuth, getMovieByTmdbId)
-app.post("/movie", checkAuth, addMovieToFolder)
+app.post("/movie", checkAuth, addMovie)
 app.patch("/movie/:mongoId", checkAuth, updateMovieByMongoId)
-app.delete("/movie", checkAuth, removeMovieFromFolder)
+app.delete("/movie", checkAuth, removeMovie)
 
 app.get("/tv/mongo/:mongoId", checkAuth, getTvByMongoId)
 app.get("/tv/:tmdbId", checkAuth, getTvByTmdbId)
-app.post("/tv", checkAuth, addTvToFolder)
+app.post("/tv", checkAuth, addTv)
+app.post("/tv/aired", checkAuth, reportAired)
+app.patch("/tv/:mongoId/watched", checkAuth, markTvWatched)
 app.patch("/tv/:mongoId/season/:season/episode/:episode", checkAuth, updateTvEpisode)
 app.patch("/tv/:mongoId/season/:season/watched", checkAuth, markSeasonEpisodesWatched)
 app.patch("/tv/:mongoId/season/:season", checkAuth, updateTvSeason)
 app.patch("/tv/:mongoId", checkAuth, updateTvByMongoId)
 app.delete("/tv/:mongoId/season/:season/episode/:episode", checkAuth, deleteTvEpisode)
 app.delete("/tv/:mongoId/season/:season", checkAuth, deleteTvSeason)
-app.delete("/tv", checkAuth, removeTvFromFolder)
-
-app.get("/folders/:name", checkAuth, getItemsFromFolder)
-app.get("/folders/movie/:tmdbId", checkAuth, getFoldersByMovie)
-app.get("/folders/tv/:tmdbId", checkAuth, getFoldersByTV)
+app.delete("/tv", checkAuth, removeTv)
 
 app.get("/updates", checkAuth, getUpdates);
 app.get("/stats", checkAuth, getStats);
 app.post("/stats/runtimes", checkAuth, saveRuntimes);
 app.get("/items/saved", checkAuth, getSavedIndex);
-app.get("/items/search", checkAuth, searchSavedItems);
-
-app.get("/folders", checkAuth, getFoldersByUser);
-app.post("/folders", checkAuth, folderCreateValidation, checkValidationError, createFolder);
-app.patch("/folders/:oldName", checkAuth, folderCreateValidation, checkValidationError, renameFolder);
-app.patch("/folders/image/:name", checkAuth, updateFolderImage);
-app.patch("/folders/status/:name", checkAuth, updateFolderStatus);
-app.patch("/folders/orderIncrement/:name", checkAuth, orderIncrement);
-app.patch("/folders/orderDecrement/:name", checkAuth, orderDecrement);
-app.delete("/folders/:name", checkAuth, removeFolder);
+app.get("/items", checkAuth, getItems);
+app.patch("/items/:mediaType/:tmdbId/status", checkAuth, updateItemStatus);
 
 
 

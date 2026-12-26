@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { STATUSES, STATUS_VALUES } from "../utils/statuses.js";
 
 const MovieSchema = new mongoose.Schema(
     {
@@ -9,6 +10,7 @@ const MovieSchema = new mongoose.Schema(
         dateAdded: { type: Date },
         rating: { type: Number },
         comment: { type: String },
+        status: { type: String, enum: STATUS_VALUES, default: STATUSES.PLANNED },
         // Tags: the field is still named customType but holds an array of strings.
         customType: { type: [String], default: [] },
         user: {

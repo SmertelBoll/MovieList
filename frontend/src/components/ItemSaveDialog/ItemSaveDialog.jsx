@@ -1,16 +1,20 @@
 import { Box, Dialog, DialogContent, DialogActions, useTheme, useMediaQuery, Typography } from '@mui/material';
 import RatingInput from '../RatingInput';
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import MainButton from '../Buttons/MainButton';
 import instance from '../../axios';
-import { alertError, alertConfirm, alertSuccess } from '../../alerts';
+import { alertError, alertConfirm, alertInfo, alertSuccess } from '../../alerts';
 import useTextPrompt from '../_customMUI/useTextPrompt';
-import SideBar from '../SideBar/SideBar';
-import FolderThumb from '../SideBar/FolderThumb';
+import SecondaryButton from '../Buttons/SecondaryButton';
+import { StatusDot, buildStatusMenuItems } from '../StatusMenu';
 import DropdownMenu from '../_customMUI/DropdownMenu';
 import { parseDateOnly, toDateOnlyISO } from '../../utils/dates';
 import { getTags } from '../../utils/tags';
+import { STATUSES, getStatusLabel, getStatusMismatchText } from '../../utils/status';
 import { useDispatch, useSelector } from 'react-redux';
+import { selectSavedCopies } from '../../redux/slices/SavedSlice';
+import useStatusOrder from '../../hooks/useStatusOrder';
+import useWatchedPrompt from '../../hooks/useWatchedPrompt';
 import { setUserTypeCustom } from '../../redux/slices/AuthSlice';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import AddIcon from '@mui/icons-material/Add';
@@ -19,7 +23,6 @@ import DateField from '../DateField'
 import useInputBox from '../_customMUI/useInputBox'
 
 const DEFAULT_RATE = null;
-const DEFAULT_DATE = new Date();
 const DEFAULT_TEXT = "";
 const DEFAULT_TYPE_CUSTOM = [];
 
@@ -28,19 +31,13 @@ function ItemSaveDialog({
     isOpenDialogEdit = false,
     isDeleteItem = false,
     handleCloseDialog,
-    selectedFolder,
-    setSelectedFolder,
     selectedItem,
-    // update state if folder page
-    objectOfFolderPage = null,
+    // The page shows the saved entries themselves (My list): keep its items up to date
+    isSavedList = false,
     setItems = () => { },
     sortItems = () => { },
     onAfterDelete = () => { },
     onSaved = null,
-    // sidebar props
-    folders,
-    setFolders,
-    setIsGetFolders,
 }) {
     const theme = useTheme();
     const [promptText, textPromptDialog] = useTextPrompt()
@@ -52,15 +49,22 @@ function ItemSaveDialog({
     const InputBox = useInputBox({ dense: true })
 
     // Submit label is remembered: during the close animation both flags are already false and a fallback would flash.
-    // Folder the item was in when editing opened: deletion always targets it, even if another folder is selected for a
-    // move.
-    const editFolderRef = useRef(null);
     const submitLabelRef = useRef('Add');
     if (isOpenDialogAdd) submitLabelRef.current = 'Add';
     else if (isOpenDialogEdit) submitLabelRef.current = 'Update';
 
+    const statusOrder = useStatusOrder();
+    const [askWatched, watchedDialog] = useWatchedPrompt();
+    const mediaType = selectedItem?.media_type;
+    const tmdbId = selectedItem?.tmdbId ?? selectedItem?.id;
+    const itemTitle = selectedItem?.title || selectedItem?.name || selectedItem?.tmdbTitle || '';
+    const copies = useSelector(selectSavedCopies(mediaType, tmdbId));
+    const savedStatus = copies[0]?.status ?? selectedItem?.status ?? null;
+
+    const [status, setStatus] = useState(STATUSES.PLANNED);
+    const [isSaving, setIsSaving] = useState(false);
     const [rating, setRating] = useState(DEFAULT_RATE);
-    const [selectedDate, setSelectedDate] = useState(DEFAULT_DATE);
+    const [selectedDate, setSelectedDate] = useState(() => new Date());
     const [text, setText] = useState(DEFAULT_TEXT);
     const [typeCustom, setTypeCustom] = useState(DEFAULT_TYPE_CUSTOM);
 
@@ -68,8 +72,10 @@ function ItemSaveDialog({
     useEffect(() => {
         if (!isOpenDialogAdd) return;
 
+        // Entries of one title share the status, so "Add again" starts from the current one
+        setStatus(savedStatus || STATUSES.PLANNED);
         setRating(DEFAULT_RATE);
-        setSelectedDate(DEFAULT_DATE);
+        setSelectedDate(new Date());
         setText(DEFAULT_TEXT);
         setTypeCustom(DEFAULT_TYPE_CUSTOM);
     }, [isOpenDialogAdd]);
@@ -77,7 +83,7 @@ function ItemSaveDialog({
     useEffect(() => {
         if (!selectedItem || !isOpenDialogEdit) return;
 
-        editFolderRef.current = selectedFolder;
+        setStatus(savedStatus || STATUSES.PLANNED);
         setRating(selectedItem.rating);
         // Calendar day, not a moment (see utils/dates.js). null = no date; never substitute today, or a removed date
         // couldn't be saved.
@@ -87,9 +93,9 @@ function ItemSaveDialog({
     }, [isOpenDialogEdit]);
 
     useEffect(() => {
-        if (!isDeleteItem || !selectedItem || !selectedFolder) return;
+        if (!isDeleteItem || !selectedItem) return;
 
-        handleDeleteItem(selectedItem, selectedFolder);
+        handleDeleteItem(selectedItem);
     }, [isDeleteItem]);
 
     // -- HELP FUNCTIONS -- //
@@ -97,8 +103,12 @@ function ItemSaveDialog({
         setSelectedDate(newDate);
     };
 
-    const handleFolderClick = (folder) => {
-        setSelectedFolder(folder);
+    const handleSelectStatus = (next) => {
+        // The date of a planned movie is the day it was planned; watching it makes it today
+        if (isOpenDialogEdit && mediaType === 'movie' && savedStatus === STATUSES.PLANNED && next === STATUSES.WATCHED) {
+            setSelectedDate(new Date());
+        }
+        setStatus(next);
     };
 
     const handleSelectType = (type) => {
@@ -130,27 +140,6 @@ function ItemSaveDialog({
         }
     };
 
-    // New folder from the dropdown (mobile): ask for a name, create and select it. Rename/reorder/delete live
-    // on the Folders page.
-    const handleCreateFolder = async () => {
-        const name = await promptText({
-            title: 'New folder',
-            label: 'Folder name',
-            confirmLabel: 'Create',
-        });
-        if (!name) return;
-
-        try {
-            const res = await instance.post('/folders', { name });
-            const created = res.data.results;
-            setFolders((prev) => [...prev, created]);
-            setSelectedFolder(created);
-        } catch (err) {
-            console.warn(err);
-            alertError(err);
-        }
-    };
-
     // -- API -- //
     const addItem = (item) => {
         setItems(prev => sortItems([...prev, item]));
@@ -161,117 +150,75 @@ function ItemSaveDialog({
     const removeItem = (item) => {
         setItems(prev => prev.filter(el => el._id !== item._id));
     }
-    const handleSubmit = () => {
-        if (!selectedFolder) {
-            alertError(null, 'Choose some folder!', '');
-            return;
-        }
+    const handleSubmit = async () => {
+        if (isSaving) return;
+        const isAdd = isOpenDialogAdd;
+        const fields = {
+            dateAdded: toDateOnlyISO(selectedDate),
+            rating,
+            comment: text,
+            customType: typeCustom,
+        };
 
-        if (isOpenDialogAdd) {
-            const tmdbType = selectedItem.media_type
-
-            let params = {
-                folderName: selectedFolder.name,
-                tmdbId: selectedItem.id,
-                dateAdded: toDateOnlyISO(selectedDate),
-                rating: rating,
-                comment: text,
-                customType: typeCustom,
-                language: language
+        setIsSaving(true);
+        try {
+            let plan = null;
+            if (mediaType === 'tv' && status === STATUSES.WATCHED && savedStatus !== STATUSES.WATCHED) {
+                plan = await askWatched({ tmdbId, title: itemTitle, mongoIds: copies.map((c) => c.mongoId) });
+                if (!plan) return;
             }
 
-            if (tmdbType === "movie") {
-                params.tmdbTitle = selectedItem.title;
-            }
-            else if (tmdbType === "tv") {
-                params.tmdbTitle = selectedItem.name;
-                params.level = "tv"
-            }
-
-            instance
-                .post(`/${tmdbType}`, params)
-                .then((res) => {
-                    alertSuccess(`${tmdbType} successfully added`);
-                    if (objectOfFolderPage) {
-                        addItem({
-                            ...selectedItem,
-                            ...res.data.results,
-                        });
-                    }
-                    onSaved?.({ ...selectedItem, ...res.data.results });
-                    handleCloseDialog();
+            // With a plan the status comes from the episodes marked right after
+            const res = isAdd
+                ? await instance.post(`/${mediaType}`, {
+                    ...fields,
+                    status: plan ? savedStatus || STATUSES.PLANNED : status,
+                    tmdbId,
+                    tmdbTitle: itemTitle,
+                    language,
                 })
-                .catch((err) => {
-                    console.warn(err);
-                    alertError(err);
-                });
-        }
-        else if (isOpenDialogEdit) {
-            const tmdbType = selectedItem.media_type
-
-            let params = {
-                folderName: selectedFolder.name,
-                tmdbId: selectedItem.id,
-                dateAdded: toDateOnlyISO(selectedDate),
-                rating: rating,
-                comment: text,
-                customType: typeCustom
+                : await instance.patch(`/${mediaType}/${selectedItem._id}`, plan ? fields : { ...fields, status });
+            let saved = res.data.results;
+            if (plan) {
+                saved = (await instance.patch(`/tv/${saved._id}/watched`, plan)).data.results;
             }
 
-            if (tmdbType === "movie") {
-                params.tmdbTitle = selectedItem.title;
+            const item = { ...selectedItem, ...saved };
+            if (isSavedList) {
+                if (isAdd) addItem(item);
+                else updateItem(item);
             }
-            else if (tmdbType === "tv") {
-                params.tmdbTitle = selectedItem.name;
-            }
-
-            instance
-                .patch(`/${tmdbType}/${selectedItem._id}`, {
-                    folderName: selectedFolder.name,
-                    dateAdded: toDateOnlyISO(selectedDate),
-                    rating: rating,
-                    comment: text,
-                    customType: typeCustom
-                })
-                .then((res) => {
-                    alertSuccess(`${tmdbType} successfully updated`);
-                    if (objectOfFolderPage?.name !== selectedFolder.name) {
-                        removeItem(res.data.results);
-                    } else {
-                        updateItem({
-                            ...selectedItem,
-                            ...res.data.results,
-                        });
-                    }
-                    onSaved?.({ ...selectedItem, ...res.data.results });
-                    handleCloseDialog();
-                })
-                .catch((err) => {
-                    console.warn(err);
-                    alertError(err);
-                });
+            onSaved?.(item);
+            handleCloseDialog();
+            if (saved.status !== status) alertInfo(...getStatusMismatchText(saved.status));
+            else alertSuccess(`${mediaType} successfully ${isAdd ? 'added' : 'updated'}`);
+        } catch (err) {
+            console.warn(err);
+            alertError(err);
+        } finally {
+            setIsSaving(false);
         }
     };
-    const handleDeleteItem = (item, folder) => {
-        const title = item.tmdbTitle || item.title || item.name || "this item";
-        alertConfirm(`Are you sure you want to delete "${title}" from this folder?`, () => {
+    const handleDeleteItem = (item) => {
+        const message = copies.length > 1
+            ? `Delete this entry of "${itemTitle}"? The other one stays.`
+            : `Are you sure you want to delete "${itemTitle}" from your list?`;
+        alertConfirm(message, () => {
             instance
-                .delete(`/${item.media_type}`, {
-                    data: {
-                        mongoId: item._id,
-                        folderName: folder.name
-                    }
-                })
-                .then((res) => {
+                .delete(`/${item.media_type}`, { data: { mongoId: item._id } })
+                .then(() => {
                     alertSuccess(`${item.media_type} successfully deleted`);
                     removeItem(item);
                     onAfterDelete();
-                    handleCloseDialog()
+                    handleCloseDialog();
                 })
                 .catch((err) => {
                     console.warn(err);
                     alertError(err);
                 });
+        }, () => {
+            // Reset the delete flag, or the next delete wouldn't ask
+            if (isDeleteItem) handleCloseDialog();
         });
     };
 
@@ -299,7 +246,7 @@ function ItemSaveDialog({
                     p: 2
                 }}
             >
-                {/* LEFT: folder sidebar only on wide screens (on narrow ones it would need its own scroll; a dropdown picks the folder instead). */}
+                {/* LEFT: statuses on wide screens; a dropdown on narrow ones. */}
                 {!isStacked && (
                 <Box sx={{
                     flex: { xs: '0 0 auto', md: 1 },
@@ -309,20 +256,22 @@ function ItemSaveDialog({
                     borderColor: 'divider',
                     pb: { xs: 2, md: 0 }
                 }}>
-                    <SideBar
-                        folders={folders}
-                        setFolders={setFolders}
-                        setIsGetFolders={setIsGetFolders}
-                        handleClickToFolder={handleFolderClick}
-                        selectedFolder={selectedFolder}
-                        sx={{
-                            maxHeight: { xs: '30vh', md: '100%' },
-                            overflowY: 'auto',
-                            p: 0,
-                            backgroundColor: theme.palette.bg.second,
-                            pr: { xs: 0, md: 2 }
-                        }}
-                    />
+                    <Box role="radiogroup" aria-label="Status" sx={{ display: 'flex', flexDirection: 'column', gap: 1, pr: 2 }}>
+                        {statusOrder.map((value) => (
+                            <SecondaryButton
+                                key={value}
+                                role="radio"
+                                aria-checked={status === value}
+                                fullWidth
+                                active={status === value}
+                                startIcon={<StatusDot status={value} size={12} />}
+                                onClick={() => handleSelectStatus(value)}
+                                sx={{ justifyContent: 'flex-start', py: 1 }}
+                            >
+                                {getStatusLabel(value)}
+                            </SecondaryButton>
+                        ))}
+                    </Box>
                 </Box>
 
                 )}
@@ -332,38 +281,12 @@ function ItemSaveDialog({
                     {/* flex: 1 pins the buttons to the bottom only with the fixed 450px height; fullscreen it left a huge gap. */}
                     <Box sx={{ flex: { xs: '0 0 auto', md: 1 }, display: 'flex', flexDirection: 'column', gap: 2 }}>
                         <Typography variant="p" sx={{ textAlign: 'left' }}>
-                            Save {selectedItem.tmdbType} to {
-                                selectedFolder?.name
-                                    ? selectedFolder?.name.length > 20
-                                        ? `"${selectedFolder?.name.slice(0, 20)}..."`
-                                        : `"${selectedFolder?.name}"`
-                                    : '...'
-                            }
-
+                            {itemTitle}
                         </Typography>
                         {isStacked && (
                             <DropdownMenu
                                 width={280}
-                                items={[
-                                    ...[...(folders || [])].sort((x, y) => y.order - x.order).map((folder) => {
-                                        const isSelected = Boolean(selectedFolder && selectedFolder.name === folder.name);
-                                        return {
-                                            key: folder.name,
-                                            label: folder.name,
-                                            icon: <FolderThumb folder={folder} size={20} />,
-                                            selected: isSelected,
-                                            endAdornment: isSelected ? <CheckIcon fontSize="small" /> : null,
-                                            onClick: () => setSelectedFolder(folder),
-                                        };
-                                    }),
-                                    { key: '__divider__', divider: true },
-                                    {
-                                        key: '__new__',
-                                        label: 'New folder',
-                                        icon: <AddIcon fontSize="small" />,
-                                        onClick: handleCreateFolder,
-                                    },
-                                ]}
+                                items={buildStatusMenuItems({ order: statusOrder, status, onChange: handleSelectStatus })}
                                 anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
                                 transformOrigin={{ vertical: 'top', horizontal: 'left' }}
                                 renderTrigger={({ onClick }) => (
@@ -381,15 +304,12 @@ function ItemSaveDialog({
                                             cursor: 'pointer',
                                             border: '1px solid',
                                             borderColor: 'text.main',
-                                            color: selectedFolder?.name ? 'text.main' : 'text.secondary',
+                                            color: 'text.main',
                                         }}
                                     >
-                                        {/* When editing, selectedFolder is only { name }: the status comes from the full folder. */}
-                                        {selectedFolder?.name && (
-                                            <FolderThumb folder={folders?.find((f) => f.name === selectedFolder.name) || selectedFolder} size={20} />
-                                        )}
+                                        <StatusDot status={status} size={12} />
                                         <Typography variant="body2" noWrap sx={{ flexGrow: 1, minWidth: 0 }}>
-                                            {selectedFolder?.name || 'Choose a folder'}
+                                            {getStatusLabel(status)}
                                         </Typography>
                                         <ArrowDropDownIcon fontSize="small" sx={{ color: 'text.main' }} />
                                     </Box>
@@ -490,7 +410,7 @@ function ItemSaveDialog({
             >
                 {isOpenDialogEdit && (
                     <MainButton
-                        onClick={() => handleDeleteItem(selectedItem, editFolderRef.current || selectedFolder)}
+                        onClick={() => handleDeleteItem(selectedItem)}
                         sx={{
                             flex: { xs: 1, sm: '0 0 auto' },
                             m: 0,
@@ -506,13 +426,14 @@ function ItemSaveDialog({
                 <MainButton onClick={handleCloseDialog} sx={{ flex: { xs: 1, sm: '0 0 auto' }, m: 0 }}>
                     Cancel
                 </MainButton>
-                <MainButton onClick={handleSubmit} sx={{ flex: { xs: 1, sm: '0 0 auto' }, m: 0 }}>
+                <MainButton onClick={handleSubmit} disabled={isSaving} sx={{ flex: { xs: 1, sm: '0 0 auto' }, m: 0 }}>
                     {submitLabelRef.current}
                 </MainButton>
             </DialogActions>
         </Dialog >
 
         {textPromptDialog}
+        {watchedDialog}
         </>
     );
 }

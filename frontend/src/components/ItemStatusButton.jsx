@@ -4,10 +4,12 @@ import AddIcon from '@mui/icons-material/Add'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import BookmarkIcon from '@mui/icons-material/Bookmark'
 import { selectSavedCopies } from '../redux/slices/SavedSlice'
-import { STATUS_CORNER_ICON, getBestStatus } from '../utils/folderStatus'
-import useFolderPicker from '../hooks/useFolderPicker'
+import { STATUS_CORNER_ICON, getStatusLabel } from '../utils/status'
+import useCopyPicker from '../hooks/useCopyPicker'
+import useStatusChange from '../hooks/useStatusChange'
+import useStatusOrder from '../hooks/useStatusOrder'
 import DropdownMenu from './_customMUI/DropdownMenu'
-import FolderListTooltip from './FolderListTooltip'
+import { buildStatusMenuItems } from './StatusMenu'
 
 // Button look: corner = on a card poster, hero = on the movie/tv page header. Buttons on posters are always
 // top right.
@@ -31,10 +33,9 @@ const TONES = {
     },
 }
 
-// Add-to-folder / edit-saved button for a movie or tv (folders come from the saved index). Not saved: plus -> onAdd().
-// Saved: variant "menu" = Add/Edit/Delete menu, "direct" = edit right away. Several folders: a folder picker comes
-// first.
-function ItemFolderButton({
+// Add / change status / edit button for a movie or tv. Not saved: plus -> onAdd(). Saved: variant "menu" = statuses and
+// Edit/Add again/Delete, "direct" = edit right away. Several copies: an entry picker comes before Edit and Delete.
+function ItemStatusButton({
     mediaType,
     tmdbId,
     itemTitle,
@@ -45,17 +46,19 @@ function ItemFolderButton({
     onAdd,
     onEdit,
     onDelete,
+    onStatusChanged,
     sx,
 }) {
     const copies = useSelector(selectSavedCopies(mediaType, tmdbId))
-    const [pickFolder, pickerDialog] = useFolderPicker()
+    const [pickCopy, pickerDialog] = useCopyPicker()
+    const [changeStatus, statusDialog] = useStatusChange()
+    const order = useStatusOrder()
     const { plate, icon: iconColor } = TONES[tone]
 
     const isSaved = isCopy || copies.length > 0
 
-    const tooltipTitle = copies.length > 0
-        ? <FolderListTooltip folders={copies} />
-        : (isSaved ? '' : 'Add to folder')
+    const status = copies[0]?.status
+    const tooltipTitle = isSaved ? getStatusLabel(status) : 'Add to my list'
 
     const stop = (e) => { if (stopPropagation) e.stopPropagation() }
 
@@ -63,7 +66,7 @@ function ItemFolderButton({
     // dismissed, action cancelled.
     const resolveCopy = async (action) => {
         if (isCopy) return null
-        const copy = await pickFolder({ copies, title: `${action} in which folder?`, subtitle: itemTitle, filterText: itemTitle })
+        const copy = await pickCopy({ copies, title: `${action} which entry?`, subtitle: itemTitle })
         return copy || undefined
     }
 
@@ -76,6 +79,11 @@ function ItemFolderButton({
         if (copy !== undefined) onDelete?.(copy)
     }
 
+    const handleStatus = async (next) => {
+        const result = await changeStatus({ mediaType, tmdbId, title: itemTitle, status: next })
+        if (result) onStatusChanged?.(result)
+    }
+
     const buttonSx = { ...plate, ...sx }
     const iconSx = { opacity: 1, color: iconColor }
 
@@ -84,7 +92,7 @@ function ItemFolderButton({
         content = (
             <Tooltip title={tooltipTitle} arrow placement="top">
                 <IconButton
-                    aria-label="add to folder"
+                    aria-label="add to my list"
                     onClick={(e) => { stop(e); onAdd?.() }}
                     sx={buttonSx}
                 >
@@ -93,7 +101,7 @@ function ItemFolderButton({
             </Tooltip>
         )
     } else if (variant === 'direct') {
-        const Icon = STATUS_CORNER_ICON[getBestStatus(copies.map((c) => c.status))] || BookmarkIcon
+        const Icon = STATUS_CORNER_ICON[status] || BookmarkIcon
         content = (
             <Tooltip title={tooltipTitle} arrow placement="top">
                 <IconButton
@@ -108,11 +116,13 @@ function ItemFolderButton({
     } else {
         content = (
             <DropdownMenu
-                width={140}
+                width={180}
                 stopPropagation={stopPropagation}
                 items={[
-                    { key: 'Add', label: 'Add', onClick: () => onAdd?.() },
+                    ...buildStatusMenuItems({ order, status, onChange: handleStatus }),
+                    { key: '__divider__', divider: true },
                     { key: 'Edit', label: 'Edit', onClick: handleEdit },
+                    { key: 'Add', label: 'Add again', onClick: () => onAdd?.() },
                     { key: 'Delete', label: 'Delete', onClick: handleDelete },
                 ]}
                 anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
@@ -132,8 +142,9 @@ function ItemFolderButton({
         <>
             {content}
             {pickerDialog}
+            {statusDialog}
         </>
     )
 }
 
-export default ItemFolderButton
+export default ItemStatusButton

@@ -2,8 +2,6 @@ import { Box, Typography, Card } from '@mui/material'
 import { useEffect, useState, useMemo } from 'react'
 import { useParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { selectIsAuth } from '../../redux/slices/AuthSlice'
-import instance from '../../axios'
 import { alertError } from '../../alerts'
 import GeneralItemList from '../../components/GereralItemList/GeneralItemList'
 import { getTmdbLanguage } from '../../utils/languages'
@@ -17,16 +15,12 @@ import CenteredState from '../../components/CenteredState'
 
 function GenrePage() {
     const { id } = useParams()
-    const isAuth = useSelector(selectIsAuth)
     const { typeTMDB, language } = useSelector((state) => state.config);
     const tmdbLanguage = getTmdbLanguage(language);
 
     const [genre, setGenre] = useState(null)
     const [isLoading, setIsLoading] = useState(true)
     const [totalItems, setTotalItems] = useState(null)
-
-    const [folders, setFolders] = useState([])
-    const [isGetFolders, setIsGetFolders] = useState(true)
 
 
     useEffect(() => {
@@ -64,21 +58,6 @@ function GenrePage() {
                     });
             })
     }, [id, typeTMDB, tmdbLanguage])
-
-    useEffect(() => {
-        if (isGetFolders && isAuth) {
-            instance
-                .get(`/folders`)
-                .then((res) => {
-                    setFolders(res.data.results)
-                })
-                .catch((err) => {
-                    console.warn(err)
-                    alertError(err)
-                })
-            setIsGetFolders(false)
-        }
-    }, [isGetFolders, isAuth])
 
     return (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -154,9 +133,6 @@ function GenrePage() {
 
                     {/* Items Section */}
                     <GeneralItemList
-                        folders={folders}
-                        setFolders={setFolders}
-                        setIsGetFolders={setIsGetFolders}
                         dbType="tmdb"
                         urlParams={{ with_genres: id }}
                         isPreperedData={false}

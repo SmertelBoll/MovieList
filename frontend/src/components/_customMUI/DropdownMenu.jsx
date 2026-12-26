@@ -28,7 +28,7 @@ function DropdownMenu({
     const handleOpen = (event) => {
         if (stopPropagation) {
             event.stopPropagation();
-            // The trigger may sit inside a link (sidebar folder): without preventDefault the browser would
+            // The trigger may sit inside a link (a card): without preventDefault the browser would
             // follow the href instead of opening the menu.
             event.preventDefault();
         }

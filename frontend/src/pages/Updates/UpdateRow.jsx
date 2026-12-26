@@ -6,7 +6,7 @@ import { getTmdbLanguage } from '../../utils/languages'
 import { formatDateOnly } from '../../utils/dates'
 import { getContrastText, getRatingAbbr, getRatingLevelColor } from '../../utils/ratingSystem'
 import RatingLabel from '../../components/RatingLabel'
-import ItemFolderButton from '../../components/ItemFolderButton'
+import ItemStatusButton from '../../components/ItemStatusButton'
 import DropdownMenu from '../../components/_customMUI/DropdownMenu'
 import SavedItemOpener from '../../components/SavedItemOpener'
 
@@ -18,7 +18,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import CancelIcon from '@mui/icons-material/Cancel'
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
 import LockIcon from '@mui/icons-material/Lock'
-import { DIMMED_POSTER_SX, isDimmedStatus } from '../../utils/folderStatus'
+import { DIMMED_POSTER_SX, isDimmedStatus } from '../../utils/status'
 import { tmdbImageOrDefault } from '../../utils/tmdbImage'
 import { tmdbGet } from '../../utils/tmdbApi'
 
@@ -68,7 +68,7 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
     const tmdbLanguage = getTmdbLanguage(language)
 
     // The row poster opens the series, or for a collection its FIRST part (by release date).
-    // SavedItemOpener decides what opens (TMDB / saved / folder picker).
+    // SavedItemOpener decides what opens (TMDB / saved / entry picker).
     // Parts not released yet (SOON in Timeline) aren't shown on Updates
     const visibleParts = row.kind === 'collection' ? row.parts.filter((p) => !p.upcoming) : []
     const targetPart = row.kind === 'collection' ? visibleParts[0] || row.parts[0] : null
@@ -127,7 +127,7 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
     const unwatchedNumbers = (season) => {
         const loaded = episodesBySeason[season.seasonNumber]
         const all = loaded
-            ? loaded.map((e) => e.episode_number)
+            ? loaded.slice(0, season.episodeCount).map((e) => e.episode_number)
             : Array.from({ length: season.episodeCount }, (_, i) => i + 1)
         return all.filter((n) => !season.watchedEpisodes[String(n)])
     }
@@ -307,7 +307,7 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
                                             </Box>
                                         </Box>
 
-                                        <ItemFolderButton
+                                        <ItemStatusButton
                                             variant="direct"
                                             mediaType="movie"
                                             tmdbId={part.id}
@@ -358,7 +358,7 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
                                             />
                                         </SavedItemOpener>
 
-                                        <ItemFolderButton
+                                        <ItemStatusButton
                                             variant="direct"
                                             mediaType="movie"
                                             tmdbId={part.id}
@@ -474,7 +474,10 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
                                                         Loading episodes…
                                                     </Typography>
                                                 )}
-                                                {(episodesBySeason[season.seasonNumber] || []).map((episode) => {
+                                                {/* Episodes not released yet are hidden, unless already marked */}
+                                                {(episodesBySeason[season.seasonNumber] || [])
+                                                    .filter((episode, i) => i < season.episodeCount || season.watchedEpisodes[String(episode.episode_number)])
+                                                    .map((episode) => {
                                                     const saved = season.watchedEpisodes[String(episode.episode_number)]
                                                     const watched = Boolean(saved)
                                                     const clickable = watched && canEditEpisodes
