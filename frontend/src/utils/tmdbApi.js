@@ -12,6 +12,9 @@ const client = axios.create({
 const CACHE_MS = 5 * 60 * 1000
 const cache = new Map()
 
+// Same request without the cache, for bulk loads whose responses are used once.
+export const tmdbFetch = (path, params = {}) => client.get(path, { params }).then((res) => res.data)
+
 // GET /path with params ({ language, ... }); resolves to the response body.
 export const tmdbGet = (path, params = {}) => {
     const key = `${path}?${JSON.stringify(params)}`

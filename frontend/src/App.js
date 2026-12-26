@@ -20,6 +20,7 @@ import FolderPage from "./pages/SingleFolder/FolderPage";
 import FoldersPage from "./pages/Folders/FoldersPage";
 import ProfilePage from "./pages/Profile/ProfilePage";
 import UpdatesPage from "./pages/Updates/UpdatesPage";
+import StatsPage from "./pages/Stats/StatsPage";
 import { useSelector, useDispatch } from "react-redux";
 import { fetchAuthMe } from "./redux/slices/AuthSlice";
 import { fetchSaved, clearSaved, hydrateSaved } from "./redux/slices/SavedSlice";
@@ -142,6 +143,7 @@ function App() {
               <Route path="/genre/:id" element={<GenrePage />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/updates" element={<UpdatesPage />} />
+              <Route path="/stats" element={<StatsPage />} />
               <Route path="/folders" element={<FoldersPage />} />
               <Route path="/folders/:folderName" element={<FolderPage />} />
               <Route path="/register" element={<RegistrationForm />} />

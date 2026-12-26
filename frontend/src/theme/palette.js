@@ -61,6 +61,12 @@ const SHARED = {
     garbage: "#9c27b0",
     empty: "rgba(255,255,255,0)",
   },
+  // Statistics charts: the pair stays distinct for color-blind readers and on both card backgrounds
+  chart: {
+    episodes: "#B8960C",
+    movies: "#5B6EE1",
+    bulk: "#8c8c94",
+  },
   danger: {
     main: "#dd3333",
     dark: "#b32020",
@@ -90,6 +96,7 @@ const palette = (mode) => {
         white: CONTRAST_LIGHT,
       },
       rating: { ...SHARED.rating, cell: "#ffffff", cellText: CONTRAST_DARK },
+      chart: { ...SHARED.chart, empty: "#e2dfe8", heat1: "#efdf8f", heat2: "#d9bb3c", heat3: "#a3840a", heat4: "#5e4b05" },
     };
 
   return {
@@ -109,6 +116,7 @@ const palette = (mode) => {
     },
     // Dark cell with a light mark, otherwise the grid glares white
     rating: { ...SHARED.rating, cell: "#1f1f1f", cellText: CONTRAST_LIGHT },
+    chart: { ...SHARED.chart, empty: "#2b2b2b", heat1: "#54470f", heat2: "#8a720f", heat3: "#c9ae12", heat4: YELLOW_MAIN },
   };
 };
 

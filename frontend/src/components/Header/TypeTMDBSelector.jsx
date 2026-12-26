@@ -20,9 +20,10 @@ function TypeTMDBSelector() {
     const theme = useTheme();
     const location = useLocation();
 
-    // Custom types exist where data comes from mongo: folder pages and the Updates page.
+    // Custom types exist where data comes from mongo: folder pages, Updates and Statistics.
     const isFolderPage = location.pathname.startsWith('/folders')
-        || location.pathname.startsWith('/updates');
+        || location.pathname.startsWith('/updates')
+        || location.pathname.startsWith('/stats');
 
     // Leaving folder pages resets the custom-type filter so the chosen tmdbType is active on return.
     useEffect(() => {
