@@ -2,6 +2,7 @@ import { Box, CircularProgress, Typography } from '@mui/material'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import CheckIcon from '@mui/icons-material/Check'
 import { getSyncState, subscribeSync } from '../utils/sync'
+import { isServerWaiting, subscribeServer } from '../utils/serverStatus'
 
 // How long the server may take before the indicator appears: a normal answer takes milliseconds, so a quick request
 // doesn't flash it.
@@ -14,7 +15,8 @@ const plural = (count) => `${count} ${count === 1 ? 'change' : 'changes'}`
 // saved data is shown meanwhile, changes wait in the outbox and go out by themselves.
 function SyncStatus() {
     const { pending, syncing, waiting } = useSyncExternalStore(subscribeSync, getSyncState)
-    const busy = waiting || syncing
+    const serverWaiting = useSyncExternalStore(subscribeServer, isServerWaiting)
+    const busy = waiting || syncing || serverWaiting
 
     const [isSlow, setIsSlow] = useState(false)
     useEffect(() => {
@@ -45,11 +47,13 @@ function SyncStatus() {
     let text = null
     let inProgress = true
     if (pending > 0) {
-        text = isSlow && waiting
+        text = isSlow && (waiting || serverWaiting)
             ? `Server is waking up · ${plural(pending)} will sync automatically`
             : `Syncing ${plural(pending)}…`
     } else if (waiting && isSlow) {
         text = 'Server is waking up · showing saved data'
+    } else if (serverWaiting && isSlow) {
+        text = 'Server is waking up…'
     } else if (justSynced) {
         text = 'All changes synced'
         inProgress = false
