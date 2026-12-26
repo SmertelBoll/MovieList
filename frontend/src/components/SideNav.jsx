@@ -1,8 +1,6 @@
 import { Box, ButtonBase, Typography } from '@mui/material'
 import { Link, useLocation } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import LogoutIcon from '@mui/icons-material/Logout'
-import useLogout from '../hooks/useLogout'
 import { selectIsAuth } from '../redux/slices/AuthSlice'
 import { getNavLinks } from './Header/navLinks'
 
@@ -25,11 +23,10 @@ const itemSx = (active) => ({
 
 const labelSx = { color: 'inherit', textAlign: 'center', lineHeight: 1.2 }
 
-// Narrow desktop menu on the home page: the burger menu's links, one click away.
+// Narrow desktop menu on the home page: the burger menu's links without Log out.
 function SideNav() {
     const isAuth = useSelector(selectIsAuth)
     const { pathname } = useLocation()
-    const onLogout = useLogout()
 
     return (
         <Box
@@ -62,12 +59,6 @@ function SideNav() {
                     <Typography variant="caption" sx={labelSx}>{title}</Typography>
                 </ButtonBase>
             ))}
-            {isAuth && (
-                <ButtonBase onClick={onLogout} sx={itemSx(false)}>
-                    <LogoutIcon sx={{ fontSize: 32 }} />
-                    <Typography variant="caption" sx={labelSx}>Log out</Typography>
-                </ButtonBase>
-            )}
         </Box>
     )
 }
