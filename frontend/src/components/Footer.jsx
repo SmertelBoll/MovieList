@@ -36,7 +36,7 @@ function Footer() {
     <>
       <Box component="footer" bgcolor="bg.second" sx={{ boxShadow: 0, display: { xs: 'none', sm: 'block' } }}>
         <ContainerCustom sx={{ py: 1 }}>
-          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "text.main" }}>
             <Box>1</Box>
 
             <Box>Lyubomyr Sholop</Box>
