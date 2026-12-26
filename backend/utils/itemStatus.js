@@ -1,6 +1,7 @@
 import MovieModel from "../models/movie.js";
 import TvModel from "../models/tv.js";
 import { STATUSES } from "./statuses.js";
+import { logStatusChange } from "./statusLog.js";
 
 // "season-episode" of everything watched or skipped, over all copies of a series.
 export const getHandledEpisodes = (docs) => {
@@ -35,22 +36,42 @@ export const resolveTvStatus = (requested, docs) => {
   return hasNew ? STATUSES.WATCHING : STATUSES.WATCHED;
 };
 
-// updatedAt is left alone: this isn't an edit of the item.
-const writeStatus = (Model, filter, status) =>
-  Model.updateMany({ ...filter, status: { $ne: status } }, { $set: { status } }, { timestamps: false });
+// docs: the copies to change, as they are now. updatedAt changes only together with the date: a status alone isn't an edit.
+const writeStatus = async (mediaType, docs, status, { dateBefore, dateAdded } = {}) => {
+  const Model = mediaType === "movie" ? MovieModel : TvModel;
+  const changed = docs.filter((doc) => doc.status !== status);
+  await Model.updateMany(
+    { _id: { $in: docs.map((doc) => doc._id) } },
+    { $set: { status, ...(dateAdded && { dateAdded }) } },
+    { timestamps: Boolean(dateAdded) }
+  );
+  for (const doc of changed) {
+    await logStatusChange(mediaType, doc, {
+      from: doc.status ?? null,
+      to: status,
+      dateBefore: dateBefore === undefined ? doc.dateAdded : dateBefore,
+      dateAfter: dateAdded ?? doc.dateAdded,
+    });
+  }
+};
+
+const pickCopies = (docs, mongoId) => (mongoId ? docs.filter((doc) => String(doc._id) === String(mongoId)) : docs);
 
 // Every copy (repeat viewing) has its own status. Without mongoId all copies of the title change.
-export const setMovieStatus = async (userId, tmdbId, status, mongoId) => {
-  await writeStatus(MovieModel, { user: userId, tmdbId, ...(mongoId && { _id: mongoId }) }, status);
+// dateAdded: a planned movie's date is the day it was planned; once watched it must become the watch date.
+export const setMovieStatus = async (userId, tmdbId, status, mongoId, { dateAdded } = {}) => {
+  const docs = await MovieModel.find({ user: userId, tmdbId }).lean();
+  await writeStatus("movie", pickCopies(docs, mongoId), status, { dateAdded });
   return status;
 };
 
 // Status chosen by the user. Planned is kept as is, even with some episodes watched.
-export const setTvStatus = async (userId, tmdbId, requested, mongoId) => {
+// dateBefore: the copy's date before the same request changed it (for the log).
+export const setTvStatus = async (userId, tmdbId, requested, mongoId, { dateBefore } = {}) => {
   const docs = await TvModel.find({ user: userId, tmdbId }).lean();
   if (!docs.length) return null;
   const status = requested === STATUSES.PLANNED ? requested : resolveTvStatus(requested, docs);
-  await writeStatus(TvModel, { user: userId, tmdbId, ...(mongoId && { _id: mongoId }) }, status);
+  await writeStatus("tv", pickCopies(docs, mongoId), status, { dateBefore });
   return status;
 };
 
@@ -66,5 +87,5 @@ export const refreshTvStatus = async (userId, tmdbId, { keepPlanned = false } = 
   });
   if (!targets.length) return;
   const status = resolveTvStatus(targets[0].status, docs);
-  await writeStatus(TvModel, { _id: { $in: targets.map((doc) => doc._id) } }, status);
+  await writeStatus("tv", targets, status);
 };

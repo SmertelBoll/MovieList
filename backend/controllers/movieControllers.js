@@ -1,5 +1,6 @@
 import MovieModel from "../models/movie.js";
 import { isStatus } from "../utils/statuses.js";
+import { logStatusChange } from "../utils/statusLog.js";
 import { normalizeTags } from "../utils/tags.js";
 
 export const addMovie = async (req, res) => {
@@ -25,6 +26,7 @@ export const addMovie = async (req, res) => {
       status,
       user: userId
     }).save();
+    await logStatusChange("movie", item, { from: null, to: item.status });
 
     res.json({ success: true, results: item });
   } catch (error) {
@@ -42,8 +44,10 @@ export const updateMovieByMongoId = async (req, res) => {
       return res.status(400).json({ title: "Status error", message: "unknown status" });
     }
 
+    const filter = { _id: req.params.mongoId, user: userId };
+    const before = await MovieModel.findOne(filter).lean();
     const item = await MovieModel.findOneAndUpdate(
-      { _id: req.params.mongoId, user: userId },
+      filter,
       // Tags: omitted = unchanged, [] = clear.
       { status, rating, comment, dateAdded, customType: customType === undefined ? undefined : normalizeTags(customType) },
       { new: true }
@@ -51,6 +55,7 @@ export const updateMovieByMongoId = async (req, res) => {
     if (!item) {
       return res.status(404).json({ title: "Update error", message: "item not found" });
     }
+    await logStatusChange("movie", before, { from: before.status ?? null, to: item.status, dateAfter: item.dateAdded });
 
     res.json({ success: true, results: item });
   } catch (error) {
@@ -70,6 +75,7 @@ export const removeMovie = async (req, res) => {
     if (!item) {
       return res.status(404).json({ title: "Delete error", message: "item not found" });
     }
+    await logStatusChange("movie", item, { from: item.status ?? null, to: null });
 
     res.json({ success: true });
   } catch (error) {

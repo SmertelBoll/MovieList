@@ -1,6 +1,7 @@
 import TvModel from "../models/tv.js";
 import { isStatus } from "../utils/statuses.js";
 import { getHandledEpisodes, refreshTvStatus, setTvStatus } from "../utils/itemStatus.js";
+import { logStatusChange } from "../utils/statusLog.js";
 import { normalizeTags } from "../utils/tags.js";
 
 export const addTv = async (req, res) => {
@@ -26,6 +27,7 @@ export const addTv = async (req, res) => {
       status,
       user: userId
     }).save();
+    await logStatusChange("tv", item, { from: null, to: item.status });
     const finalStatus = await setTvStatus(userId, item.tmdbId, status, item._id);
 
     res.json({ success: true, results: { ...item.toObject(), status: finalStatus } });
@@ -44,8 +46,10 @@ export const updateTvByMongoId = async (req, res) => {
       return res.status(400).json({ title: "Status error", message: "unknown status" });
     }
 
+    const filter = { _id: req.params.mongoId, user: userId };
+    const before = await TvModel.findOne(filter, { dateAdded: 1 }).lean();
     const item = await TvModel.findOneAndUpdate(
-      { _id: req.params.mongoId, user: userId },
+      filter,
       // Tags: omitted = unchanged, [] = clear.
       { rating, comment, dateAdded, customType: customType === undefined ? undefined : normalizeTags(customType) },
       { new: true }
@@ -53,7 +57,9 @@ export const updateTvByMongoId = async (req, res) => {
     if (!item) {
       return res.status(404).json({ title: "Update error", message: "item not found" });
     }
-    const finalStatus = status ? await setTvStatus(userId, item.tmdbId, status, item._id) : item.status;
+    const finalStatus = status
+      ? await setTvStatus(userId, item.tmdbId, status, item._id, { dateBefore: before.dateAdded ?? null })
+      : item.status;
 
     res.json({ success: true, results: { ...item.toObject(), status: finalStatus } });
   } catch (error) {
@@ -73,6 +79,7 @@ export const removeTv = async (req, res) => {
     if (!item) {
       return res.status(404).json({ title: "Delete error", message: "item not found" });
     }
+    await logStatusChange("tv", item, { from: item.status ?? null, to: null });
     // The remaining copy may have fewer watched episodes.
     await refreshTvStatus(req.userId, item.tmdbId);
 

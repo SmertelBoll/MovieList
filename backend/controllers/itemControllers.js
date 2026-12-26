@@ -110,7 +110,8 @@ export const getSavedIndex = async (req, res) => {
   }
 };
 
-// Status alone, without the other fields; mongoId = only that copy. A series may end up with another status: it follows the watched episodes.
+// Status alone, without the other fields; mongoId = only that copy. A series may end up with another status: it follows
+// the watched episodes.
 export const updateItemStatus = async (req, res) => {
   try {
     const { mediaType } = req.params;
@@ -128,11 +129,9 @@ export const updateItemStatus = async (req, res) => {
       return res.status(404).json({ title: "Status error", message: "item not found" });
     }
 
-    const result = await (mediaType === "movie" ? setMovieStatus : setTvStatus)(req.userId, tmdbId, status, mongoId);
-    // A planned movie's date is the day it was planned; once watched it must become the watch date.
-    if (mediaType === "movie" && dateAdded) {
-      await MovieModel.updateMany(filter, { $set: { dateAdded: new Date(dateAdded) } });
-    }
+    const result = await (mediaType === "movie"
+      ? setMovieStatus(req.userId, tmdbId, status, mongoId, { dateAdded: dateAdded ? new Date(dateAdded) : undefined })
+      : setTvStatus(req.userId, tmdbId, status, mongoId));
 
     res.json({ success: true, results: { status: result } });
   } catch (error) {
