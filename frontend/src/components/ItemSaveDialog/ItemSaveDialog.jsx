@@ -10,7 +10,7 @@ import { StatusDot, buildStatusMenuItems } from '../StatusMenu';
 import DropdownMenu from '../_customMUI/DropdownMenu';
 import { parseDateOnly, toDateOnlyISO } from '../../utils/dates';
 import { getTags } from '../../utils/tags';
-import { STATUSES, getStatusLabel, getStatusMismatchText } from '../../utils/status';
+import { STATUSES, getStatusLabel, getMainStatus, getStatusMismatchText } from '../../utils/status';
 import { useDispatch, useSelector } from 'react-redux';
 import { selectSavedCopies } from '../../redux/slices/SavedSlice';
 import useStatusOrder from '../../hooks/useStatusOrder';
@@ -59,7 +59,8 @@ function ItemSaveDialog({
     const tmdbId = selectedItem?.tmdbId ?? selectedItem?.id;
     const itemTitle = selectedItem?.title || selectedItem?.name || selectedItem?.tmdbTitle || '';
     const copies = useSelector(selectSavedCopies(mediaType, tmdbId));
-    const savedStatus = copies[0]?.status ?? selectedItem?.status ?? null;
+    const savedStatus = (isOpenDialogEdit && copies.find((c) => c.mongoId === selectedItem?._id)?.status)
+        || getMainStatus(copies) || selectedItem?.status || null;
 
     const [status, setStatus] = useState(STATUSES.PLANNED);
     const [isSaving, setIsSaving] = useState(false);
@@ -72,7 +73,7 @@ function ItemSaveDialog({
     useEffect(() => {
         if (!isOpenDialogAdd) return;
 
-        // Entries of one title share the status, so "Add again" starts from the current one
+        // "Add again" starts from the current status
         setStatus(savedStatus || STATUSES.PLANNED);
         setRating(DEFAULT_RATE);
         setSelectedDate(new Date());

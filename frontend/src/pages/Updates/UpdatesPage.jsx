@@ -6,6 +6,7 @@ import GridViewIcon from '@mui/icons-material/GridView'
 import ViewListIcon from '@mui/icons-material/ViewList'
 import instance from '../../axios'
 import { alertError } from '../../alerts'
+import { getMainStatus } from '../../utils/status'
 import { getTmdbLanguage } from '../../utils/languages'
 import { cacheGet, cacheSet, isFresh } from '../../utils/tmdbCache'
 import { toDateOnlyISO } from '../../utils/dates'
@@ -426,7 +427,7 @@ function UpdatesPage() {
         if (!movieDialog) return
         const others = (savedIndex[`movie:${movieDialog.item.id}`] || []).filter((c) => c.mongoId !== movieDialog.item._id)
         patchMoviePart(movieDialog.item.id, () => ({
-            status: others[0]?.status || null,
+            status: getMainStatus(others),
             mongoId: others[0]?.mongoId || null,
             saved: null,
         }))

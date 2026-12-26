@@ -19,7 +19,7 @@ export const reportAired = async (userId, items) => {
 export async function syncAired(userId, savedIndex, tmdbLanguage) {
     const ids = Object.entries(savedIndex)
         .filter(([key, copies]) => key.startsWith('tv:')
-            && [STATUSES.WATCHED, STATUSES.WATCHING].includes(copies[0]?.status)
+            && copies.some((copy) => [STATUSES.WATCHED, STATUSES.WATCHING].includes(copy.status))
             && !reported.has(`${userId}:${key.slice(3)}`))
         .map(([key]) => Number(key.slice(3)))
     // Marked at once so an overlapping call doesn't repeat the requests

@@ -1,7 +1,7 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import axios from "../../axios";
 
-// Saved-items index: copies of each title (usually one, several = repeat viewings) with their shared status. Full copy
+// Saved-items index: copies of each title (usually one, several = repeat viewings) each with its own status. Full copy
 // data is fetched by mongoId when needed.
 // byKey: { "movie:<tmdbId>": [{ mongoId, status, tags, dateAdded, rating }], "tv:<tmdbId>": [...] }
 
@@ -24,8 +24,8 @@ const savedSlice = createSlice({
     clearSaved: () => initialState,
     // Shows a new status at once, before the index is refetched
     setSavedStatus: (state, action) => {
-      const { mediaType, tmdbId, status } = action.payload;
-      state.byKey[savedKey(mediaType, tmdbId)]?.forEach((copy) => { copy.status = status; });
+      const { mediaType, tmdbId, mongoId, status } = action.payload;
+      state.byKey[savedKey(mediaType, tmdbId)]?.forEach((copy) => { if (copy.mongoId === mongoId) copy.status = status; });
     },
     // The last known index, shown while the server (possibly asleep) hasn't answered yet. Never over a fresh one.
     hydrateSaved: (state, action) => {

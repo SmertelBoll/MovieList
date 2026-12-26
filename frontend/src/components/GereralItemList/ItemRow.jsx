@@ -77,6 +77,7 @@ function ItemRow({
                         tmdbId={tmdbId}
                         itemTitle={title}
                         isCopy={isCopy}
+                        mongoId={isCopy ? item._id : undefined}
                         stopPropagation
                         sx={{ top: '50%', right: 12, transform: 'translateY(-50%)', pointerEvents: 'auto' }}
                         onAdd={() => onAddItem(item)}

@@ -281,6 +281,7 @@ function MoviePage({ isSaved = false }) {
                         tmdbId={movie.tmdbId}
                         itemTitle={movie.title}
                         isCopy={isSaved}
+                        mongoId={isSaved ? movie._id : undefined}
                         onAdd={handleOpenDialogAdd}
                         onEdit={handleEditCopy}
                         onDelete={handleDeleteCopy}

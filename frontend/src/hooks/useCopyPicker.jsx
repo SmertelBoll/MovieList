@@ -3,6 +3,7 @@ import { Box, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, Typ
 import { useSelector } from 'react-redux'
 import MainButton from '../components/Buttons/MainButton'
 import { formatDateOnly } from '../utils/dates'
+import { getStatusLabel } from '../utils/status'
 import { formatRatingLabel } from '../utils/ratingSystem'
 
 // A title saved several times (repeat viewings): picks one entry. Returns [pick, dialog]:
@@ -56,7 +57,7 @@ function useCopyPicker() {
                             }}
                         >
                             <Typography variant="body1" sx={{ color: 'inherit' }}>
-                                {`${index + 1}. ${formatDateOnly(copy.dateAdded) || 'No date'}`}
+                                {`${index + 1}. ${formatDateOnly(copy.dateAdded) || 'No date'} · ${getStatusLabel(copy.status)}`}
                             </Typography>
                             <Typography variant="body2" sx={{ color: 'inherit' }}>
                                 {copy.rating == null ? 'No rating' : formatRatingLabel(copy.rating, ratingSystem)}

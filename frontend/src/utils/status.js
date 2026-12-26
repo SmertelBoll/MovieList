@@ -37,6 +37,11 @@ const BY_VALUE = STATUS_OPTIONS.reduce((acc, option) => {
     return acc;
 }, {});
 
+// Copies of one title may have different statuses. Where only one can be shown, the most "alive" one wins.
+const MAIN_STATUS_PRIORITY = [STATUSES.WATCHING, STATUSES.WATCHED, STATUSES.PLANNED, STATUSES.SKIPPED, STATUSES.DROPPED];
+export const getMainStatus = (copies = []) =>
+    MAIN_STATUS_PRIORITY.find((status) => copies.some((copy) => copy.status === status)) || null;
+
 export const getStatusLabel = (status) => BY_VALUE[status]?.label || '';
 
 const STATUS_COLOR_TOKENS = {

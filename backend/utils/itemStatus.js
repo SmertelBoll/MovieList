@@ -35,20 +35,36 @@ export const resolveTvStatus = (requested, docs) => {
   return hasNew ? STATUSES.WATCHING : STATUSES.WATCHED;
 };
 
-// Copies of one title share the status. updatedAt is left alone: this isn't an edit of the item.
-const writeStatus = (Model, userId, tmdbId, status) =>
-  Model.updateMany({ user: userId, tmdbId, status: { $ne: status } }, { $set: { status } }, { timestamps: false });
+// updatedAt is left alone: this isn't an edit of the item.
+const writeStatus = (Model, filter, status) =>
+  Model.updateMany({ ...filter, status: { $ne: status } }, { $set: { status } }, { timestamps: false });
 
-export const setMovieStatus = async (userId, tmdbId, status) => {
-  await writeStatus(MovieModel, userId, tmdbId, status);
+// Every copy (repeat viewing) has its own status. Without mongoId all copies of the title change.
+export const setMovieStatus = async (userId, tmdbId, status, mongoId) => {
+  await writeStatus(MovieModel, { user: userId, tmdbId, ...(mongoId && { _id: mongoId }) }, status);
   return status;
 };
 
-// Without `requested` recalculates the current status (after episode changes).
-export const setTvStatus = async (userId, tmdbId, requested) => {
+// Status chosen by the user. Planned is kept as is, even with some episodes watched.
+export const setTvStatus = async (userId, tmdbId, requested, mongoId) => {
   const docs = await TvModel.find({ user: userId, tmdbId }).lean();
   if (!docs.length) return null;
-  const status = resolveTvStatus(requested ?? docs[0].status, docs);
-  await writeStatus(TvModel, userId, tmdbId, status);
+  const status = requested === STATUSES.PLANNED ? requested : resolveTvStatus(requested, docs);
+  await writeStatus(TvModel, { user: userId, tmdbId, ...(mongoId && { _id: mongoId }) }, status);
   return status;
+};
+
+const hasOwnWatched = (doc) => (doc.seasons || []).some((s) => (s.episodes || []).some((e) => e.watchedCount > 0));
+
+// After episode changes. Dropped and skipped copies stay, and so does a planned copy with nothing watched in it.
+// keepPlanned: new released episodes alone don't move a planned series.
+export const refreshTvStatus = async (userId, tmdbId, { keepPlanned = false } = {}) => {
+  const docs = await TvModel.find({ user: userId, tmdbId }).lean();
+  const targets = docs.filter((doc) => {
+    if (doc.status === STATUSES.DROPPED || doc.status === STATUSES.SKIPPED) return false;
+    return doc.status !== STATUSES.PLANNED || (!keepPlanned && hasOwnWatched(doc));
+  });
+  if (!targets.length) return;
+  const status = resolveTvStatus(targets[0].status, docs);
+  await writeStatus(TvModel, { _id: { $in: targets.map((doc) => doc._id) } }, status);
 };

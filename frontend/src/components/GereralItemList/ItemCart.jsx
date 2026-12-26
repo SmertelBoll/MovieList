@@ -59,6 +59,7 @@ function ItemCart({
                     tmdbId={tmdbId}
                     itemTitle={mediaType === "movie" ? item.title : item.name}
                     isCopy={isCopy}
+                    mongoId={isCopy ? item._id : undefined}
                     stopPropagation
                     onAdd={() => onAddItem(item)}
                     onEdit={(copy) => onEditItem(item, copy)}

@@ -807,6 +807,7 @@ function TVPage({ isSaved = false }) {
                         tmdbId={serial.tmdbId}
                         itemTitle={serial.name}
                         isCopy={isSaved}
+                        mongoId={isSaved ? serial._id : undefined}
                         onAdd={handleOpenDialogAdd}
                         onEdit={handleEditCopy}
                         onDelete={handleDeleteCopy}

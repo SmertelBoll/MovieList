@@ -4,7 +4,7 @@ import AddIcon from '@mui/icons-material/Add'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import BookmarkIcon from '@mui/icons-material/Bookmark'
 import { selectSavedCopies } from '../redux/slices/SavedSlice'
-import { STATUS_CORNER_ICON, getStatusLabel } from '../utils/status'
+import { STATUS_CORNER_ICON, getMainStatus, getStatusLabel } from '../utils/status'
 import useCopyPicker from '../hooks/useCopyPicker'
 import useStatusChange from '../hooks/useStatusChange'
 import useStatusOrder from '../hooks/useStatusOrder'
@@ -34,12 +34,14 @@ const TONES = {
 }
 
 // Add / change status / edit button for a movie or tv. Not saved: plus -> onAdd(). Saved: variant "menu" = statuses and
-// Edit/Add again/Delete, "direct" = edit right away. Several copies: an entry picker comes before Edit and Delete.
+// Edit/Add again/Delete, "direct" = edit right away. Several copies: an entry picker comes before the action.
 function ItemStatusButton({
     mediaType,
     tmdbId,
     itemTitle,
     isCopy = false,
+    // With isCopy: which entry the button belongs to
+    mongoId,
     variant = 'menu',
     tone = 'corner',
     stopPropagation = false,
@@ -57,7 +59,7 @@ function ItemStatusButton({
 
     const isSaved = isCopy || copies.length > 0
 
-    const status = copies[0]?.status
+    const status = copies.find((copy) => copy.mongoId === mongoId)?.status ?? getMainStatus(copies)
     const tooltipTitle = isSaved ? getStatusLabel(status) : 'Add to my list'
 
     const stop = (e) => { if (stopPropagation) e.stopPropagation() }
@@ -80,7 +82,7 @@ function ItemStatusButton({
     }
 
     const handleStatus = async (next) => {
-        const result = await changeStatus({ mediaType, tmdbId, title: itemTitle, status: next })
+        const result = await changeStatus({ mediaType, tmdbId, mongoId, title: itemTitle, status: next })
         if (result) onStatusChanged?.(result)
     }
 

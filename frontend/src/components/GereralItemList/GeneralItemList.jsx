@@ -398,7 +398,8 @@ function GeneralItemList({
         const allowed = statusesKey ? statusesKey.split(",") : null
         return items
             .map((item) => {
-                const status = savedIndex[savedKey(item.media_type, item.tmdbId)]?.[0]?.status ?? item.status
+                const status = savedIndex[savedKey(item.media_type, item.tmdbId)]
+                    ?.find((copy) => copy.mongoId === item._id)?.status ?? item.status
                 return status === item.status ? item : { ...item, status }
             })
             .filter((item) => !allowed || allowed.includes(item.status))

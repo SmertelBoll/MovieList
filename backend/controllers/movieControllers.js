@@ -1,6 +1,5 @@
 import MovieModel from "../models/movie.js";
 import { isStatus } from "../utils/statuses.js";
-import { setMovieStatus } from "../utils/itemStatus.js";
 import { normalizeTags } from "../utils/tags.js";
 
 export const addMovie = async (req, res) => {
@@ -26,7 +25,6 @@ export const addMovie = async (req, res) => {
       status,
       user: userId
     }).save();
-    await setMovieStatus(userId, item.tmdbId, status);
 
     res.json({ success: true, results: item });
   } catch (error) {
@@ -53,7 +51,6 @@ export const updateMovieByMongoId = async (req, res) => {
     if (!item) {
       return res.status(404).json({ title: "Update error", message: "item not found" });
     }
-    if (status) await setMovieStatus(userId, item.tmdbId, status);
 
     res.json({ success: true, results: item });
   } catch (error) {

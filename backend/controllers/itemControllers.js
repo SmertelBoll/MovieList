@@ -110,26 +110,28 @@ export const getSavedIndex = async (req, res) => {
   }
 };
 
-// Status alone, without the other fields. A series may end up with another status: it follows the watched episodes.
+// Status alone, without the other fields; mongoId = only that copy. A series may end up with another status: it follows the watched episodes.
 export const updateItemStatus = async (req, res) => {
   try {
     const { mediaType } = req.params;
     const tmdbId = Number(req.params.tmdbId);
-    const { status, dateAdded } = req.body;
+    const { status, dateAdded, mongoId } = req.body;
 
-    if (!isStatus(status) || !["movie", "tv"].includes(mediaType) || !Number.isInteger(tmdbId)) {
+    if (!isStatus(status) || !["movie", "tv"].includes(mediaType) || !Number.isInteger(tmdbId)
+      || (mongoId !== undefined && !mongoose.isValidObjectId(mongoId))) {
       return res.status(400).json({ title: "Status error", message: "unknown status or item" });
     }
 
     const Model = mediaType === "movie" ? MovieModel : TvModel;
-    if (!(await Model.exists({ user: req.userId, tmdbId }))) {
+    const filter = { user: req.userId, tmdbId, ...(mongoId && { _id: mongoId }) };
+    if (!(await Model.exists(filter))) {
       return res.status(404).json({ title: "Status error", message: "item not found" });
     }
 
-    const result = await (mediaType === "movie" ? setMovieStatus : setTvStatus)(req.userId, tmdbId, status);
+    const result = await (mediaType === "movie" ? setMovieStatus : setTvStatus)(req.userId, tmdbId, status, mongoId);
     // A planned movie's date is the day it was planned; once watched it must become the watch date.
     if (mediaType === "movie" && dateAdded) {
-      await MovieModel.updateMany({ user: req.userId, tmdbId }, { $set: { dateAdded: new Date(dateAdded) } });
+      await MovieModel.updateMany(filter, { $set: { dateAdded: new Date(dateAdded) } });
     }
 
     res.json({ success: true, results: { status: result } });

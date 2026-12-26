@@ -1,6 +1,6 @@
 import TvModel from "../models/tv.js";
 import { isStatus } from "../utils/statuses.js";
-import { getHandledEpisodes, setTvStatus } from "../utils/itemStatus.js";
+import { getHandledEpisodes, refreshTvStatus, setTvStatus } from "../utils/itemStatus.js";
 import { normalizeTags } from "../utils/tags.js";
 
 export const addTv = async (req, res) => {
@@ -26,7 +26,7 @@ export const addTv = async (req, res) => {
       status,
       user: userId
     }).save();
-    const finalStatus = await setTvStatus(userId, item.tmdbId, status);
+    const finalStatus = await setTvStatus(userId, item.tmdbId, status, item._id);
 
     res.json({ success: true, results: { ...item.toObject(), status: finalStatus } });
   } catch (error) {
@@ -53,7 +53,7 @@ export const updateTvByMongoId = async (req, res) => {
     if (!item) {
       return res.status(404).json({ title: "Update error", message: "item not found" });
     }
-    const finalStatus = status ? await setTvStatus(userId, item.tmdbId, status) : item.status;
+    const finalStatus = status ? await setTvStatus(userId, item.tmdbId, status, item._id) : item.status;
 
     res.json({ success: true, results: { ...item.toObject(), status: finalStatus } });
   } catch (error) {
@@ -74,7 +74,7 @@ export const removeTv = async (req, res) => {
       return res.status(404).json({ title: "Delete error", message: "item not found" });
     }
     // The remaining copy may have fewer watched episodes.
-    await setTvStatus(req.userId, item.tmdbId);
+    await refreshTvStatus(req.userId, item.tmdbId);
 
     res.json({ success: true });
   } catch (error) {
@@ -99,7 +99,7 @@ export const reportAired = async (req, res) => {
       await TvModel.bulkWrite(items.map(({ tmdbId, airedSeasons }) => ({
         updateMany: { filter: { user: userId, tmdbId }, update: { $set: { airedSeasons } }, timestamps: false },
       })), { ordered: false });
-      for (const { tmdbId } of items) await setTvStatus(userId, tmdbId);
+      for (const { tmdbId } of items) await refreshTvStatus(userId, tmdbId, { keepPlanned: true });
     }
 
     res.json({ success: true });
@@ -150,7 +150,7 @@ export const markTvWatched = async (req, res) => {
     if (list.length) {
       await TvModel.updateMany({ user: userId, tmdbId: tv.tmdbId }, { $set: { airedSeasons: tv.airedSeasons } }, { timestamps: false });
     }
-    const status = await setTvStatus(userId, tv.tmdbId, "watched");
+    const status = await setTvStatus(userId, tv.tmdbId, "watched", tv._id);
 
     res.json({ success: true, results: { ...tv.toObject(), status } });
   } catch (error) {
@@ -182,7 +182,7 @@ export const updateTvSeason = async (req, res) => {
     seasonDoc.dateAdded = dateAdded;
 
     await tv.save();
-    await setTvStatus(userId, tv.tmdbId);
+    await refreshTvStatus(userId, tv.tmdbId);
 
     res.json({
       success: true,
@@ -228,7 +228,7 @@ export const updateTvEpisode = async (req, res) => {
     if (typeof skipped === "boolean") episodeDoc.skipped = skipped;
 
     await tv.save();
-    await setTvStatus(userId, tv.tmdbId);
+    await refreshTvStatus(userId, tv.tmdbId);
 
     res.json({
       success: true,
@@ -257,7 +257,7 @@ export const deleteTvEpisode = async (req, res) => {
     if (seasonDoc) {
       seasonDoc.episodes = seasonDoc.episodes.filter(e => e.episode !== episodeNumber);
       await tv.save();
-      await setTvStatus(userId, tv.tmdbId);
+      await refreshTvStatus(userId, tv.tmdbId);
     }
 
     res.json({
@@ -284,7 +284,7 @@ export const deleteTvSeason = async (req, res) => {
     const seasonNumber = Number(season);
     tv.seasons = tv.seasons.filter(s => s.season !== seasonNumber);
     await tv.save();
-    await setTvStatus(userId, tv.tmdbId);
+    await refreshTvStatus(userId, tv.tmdbId);
 
     res.json({
       success: true,
@@ -334,7 +334,7 @@ export const markSeasonEpisodesWatched = async (req, res) => {
     }
 
     await tv.save();
-    await setTvStatus(userId, tv.tmdbId);
+    await refreshTvStatus(userId, tv.tmdbId);
 
     res.json({
       success: true,

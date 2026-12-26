@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux'
 import useStatusChange from '../hooks/useStatusChange'
 import { selectSavedCopies } from '../redux/slices/SavedSlice'
 import { formatDateOnly } from '../utils/dates'
+import { getMainStatus, getStatusLabel } from '../utils/status'
 import StatusChip from './StatusChip'
 
 // Movie/tv page header: the status (click to change) and links to the saved entries.
@@ -12,8 +13,12 @@ function SavedStatusBlock({ mediaType, tmdbId, title, currentId = null, onChange
     const [changeStatus, dialog] = useStatusChange()
     if (!copies.length) return null
 
+    // On an entry page the status of that entry, otherwise of the title
+    const current = copies.find((copy) => copy.mongoId === currentId)
+    const isMixed = copies.some((copy) => copy.status !== copies[0].status)
+
     const handleChange = async (status) => {
-        const result = await changeStatus({ mediaType, tmdbId, title, status })
+        const result = await changeStatus({ mediaType, tmdbId, mongoId: current?.mongoId, title, status })
         if (result) onChanged?.(result)
     }
 
@@ -22,11 +27,11 @@ function SavedStatusBlock({ mediaType, tmdbId, title, currentId = null, onChange
     return (
         <Box sx={{ display: 'flex', gap: { xs: 1, sm: 2 }, flexWrap: 'wrap', alignItems: 'center', width: '100%', justifyContent: { xs: 'center', sm: 'flex-start' } }}>
             <Typography variant="body1">Status:</Typography>
-            <StatusChip status={copies[0].status} onChange={handleChange} size="medium" />
+            <StatusChip status={current?.status ?? getMainStatus(copies)} onChange={handleChange} size="medium" />
             {others.map((copy) => (
                 <Chip
                     key={copy.mongoId}
-                    label={copies.length === 1 ? 'My entry' : `My entry · ${formatDateOnly(copy.dateAdded) || 'no date'}`}
+                    label={copies.length === 1 ? 'My entry' : `My entry · ${formatDateOnly(copy.dateAdded) || 'no date'}${isMixed ? ` · ${getStatusLabel(copy.status)}` : ''}`}
                     variant="outlined"
                     component={Link}
                     to={`/user/${mediaType}/${copy.mongoId}`}

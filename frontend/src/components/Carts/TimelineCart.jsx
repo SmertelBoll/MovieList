@@ -2,7 +2,7 @@ import { Box, Typography } from '@mui/material'
 import { useSelector } from 'react-redux'
 import { selectIsAuth } from '../../redux/slices/AuthSlice'
 import { selectSavedCopies } from '../../redux/slices/SavedSlice'
-import { DIMMED_POSTER_SX, isDimmedStatus } from '../../utils/status'
+import { DIMMED_POSTER_SX, getMainStatus, isDimmedStatus } from '../../utils/status'
 import ItemStatusButton from '../ItemStatusButton'
 import StretchedLink from '../StretchedLink'
 import { tmdbImageOrDefault } from '../../utils/tmdbImage'
@@ -11,7 +11,7 @@ import { tmdbImageOrDefault } from '../../utils/tmdbImage'
 function TimelineCart({ part, isCurrent, onAdd, onEdit }) {
     const isAuth = useSelector(selectIsAuth)
     const copies = useSelector(selectSavedCopies('movie', part.id))
-    const isDimmed = isDimmedStatus(copies[0]?.status)
+    const isDimmed = isDimmedStatus(getMainStatus(copies))
 
     const year = part.release_date ? part.release_date.slice(0, 4) : null
     // No date = announced; a future date = not released yet
