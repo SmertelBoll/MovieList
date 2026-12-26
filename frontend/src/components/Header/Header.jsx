@@ -82,18 +82,17 @@ function Header({ mode }) {
     >
       <ContainerCustom sx={{ py: 1 }}>
         {/*
-           Three-block grid: logo left, selectors centered, menu/login right. Side columns are equal (minmax(0, 1fr)), so the middle block stays centered.
-           On phones the selectors move to a second full-width row.
+           Logo left, menu/login right. The selectors lie over the same row (second row on phones) in a full-width grid of their
+           own: its side columns are equal, so the theme button is always in the exact center whatever the labels' widths.
         */}
         <Box sx={{
           display: "grid",
-          gridTemplateColumns: { xs: "minmax(0, 1fr) auto", sm: "minmax(0, 1fr) auto minmax(0, 1fr)" },
-          gridTemplateAreas: { xs: '"logo menu" "controls controls"', sm: '"logo controls menu"' },
+          gridTemplateColumns: "minmax(0, 1fr) auto",
           alignItems: "center",
           columnGap: 1,
           rowGap: { xs: 0.5, sm: 0 },
         }}>
-          <Box sx={{ gridArea: "logo", justifySelf: "start" }}>
+          <Box sx={{ gridRow: 1, gridColumn: 1, justifySelf: "start" }}>
             {/* Text logo: "Movie" plain, "List" on a yellow plate with dark text. The Bungee font comes from styles/index.css. */}
             <Link to="/" aria-label="MovieList — home" style={{ display: "inline-flex" }}>
               <Typography
@@ -128,14 +127,19 @@ function Header({ mode }) {
           </Box>
 
           <Box sx={{
-            gridArea: "controls",
-            display: "flex",
+            gridRow: { xs: 2, sm: 1 },
+            gridColumn: "1 / -1",
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
             alignItems: "center",
-            justifyContent: { xs: "space-around", sm: "center" },
             gap: 1,
-            justifySelf: { xs: "stretch", sm: "center" },
+            // Don't block clicks on the logo and menu underneath
+            pointerEvents: "none",
+            "& > *": { pointerEvents: "auto" },
           }}>
-            <LanguageSelector />
+            <Box sx={{ justifySelf: { xs: "center", sm: "end" } }}>
+              <LanguageSelector />
+            </Box>
 
             <IconButton onClick={() => dispatch(toggleThemeMode())} color="inherit">
               {mode === "light" ? (
@@ -145,18 +149,21 @@ function Header({ mode }) {
               )}
             </IconButton>
 
-            <TypeTMDBSelector />
+            {/* Leaves room for the burger; a long tag list is cut with an ellipsis */}
+            <Box sx={{ justifySelf: { xs: "center", sm: "start" }, minWidth: 0, maxWidth: { sm: "calc(100% - 72px)" } }}>
+              <TypeTMDBSelector />
+            </Box>
           </Box>
 
           {/* button menu */}
-          <Box sx={{ gridArea: "menu", justifySelf: "end", display: "flex", alignItems: "center", gap: 2 }}>
+          <Box sx={{ gridRow: 1, gridColumn: 2, justifySelf: "end", display: "flex", alignItems: "center", gap: 2 }}>
             {isChecking ? (
               // While the auth check runs we don't know what to show (Sign up / Log in or profile): only a
               // disabled burger menu.
               <BurgerMenu disabled onClickLogout={onClickLogout} />
             ) : !isAuth ? (
               <>
-                <Box sx={{ display: { xs: "none", md: "flex" }, gap: 2, alignItems: "center" }}>
+                <Box sx={{ display: { xs: "none", lg: "flex" }, gap: 2, alignItems: "center" }}>
                   <Link to="/register">
                     <MainButton>Sign up</MainButton>
                   </Link>
@@ -164,7 +171,7 @@ function Header({ mode }) {
                     <MainButton>Log in</MainButton>
                   </Link>
                 </Box>
-                <BurgerMenu sx={{ display: { xs: "flex", md: "none" } }} onClickLogout={onClickLogout} />
+                <BurgerMenu sx={{ display: { xs: "flex", lg: "none" } }} onClickLogout={onClickLogout} />
               </>
             ) : (
               <BurgerMenu onClickLogout={onClickLogout} />

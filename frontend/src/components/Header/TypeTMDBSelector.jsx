@@ -95,12 +95,14 @@ function TypeTMDBSelector() {
                         borderRadius: 2,
                         p: 1,
                         gap: 1,
+                        maxWidth: '100%',
                         '@media (hover: hover) and (pointer: fine)': { '&:hover': { bgcolor: 'action.hover' } },
                     }}
                 >
                     <activeCategory.Icon sx={{ color: theme.palette.text.main }} />
                     <Typography
                         variant="body2"
+                        noWrap
                         sx={{
                             fontWeight: 600,
                             color: theme.palette.text.main,

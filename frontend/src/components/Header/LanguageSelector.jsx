@@ -57,7 +57,7 @@ function LanguageSelector() {
                             fontWeight: 600,
                             color: theme.palette.text.main,
                             textTransform: 'uppercase',
-                            display: { xs: 'none', sm: 'block' },
+                            display: { xs: 'none', md: 'block' },
                         }}
                     >
                         {language}
