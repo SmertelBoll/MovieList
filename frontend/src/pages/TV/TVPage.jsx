@@ -29,6 +29,7 @@ import { tmdbGet } from '../../utils/tmdbApi'
 import { getAiredSeasons, slimTv } from '../../utils/airedEpisodes'
 import { reportAired } from '../../utils/airedSync'
 import { liftHoverSx } from '../../theme/hoverSx'
+import UndoSnackbar from '../../components/UndoSnackbar'
 import CenteredState from '../../components/CenteredState'
 import SegmentedSwitch from '../../components/SegmentedSwitch'
 import { selectSavedCopies } from '../../redux/slices/SavedSlice'
@@ -455,7 +456,10 @@ function TVPage({ isSaved = false }) {
             })
     }
 
+    // The last deleted season, while it can be brought back: { mongoId, name, removed } or null.
+    const [undo, setUndo] = useState(null)
     const handleDeleteSeason = (section) => {
+        const mongoId = serial._id
         const episodes = section.cells.filter(Boolean).map(([season, episode]) => ({ season, episode }))
         const request = section.isSplit
             ? instance.delete(`/tv/${serial._id}/split-season`, { data: { split: split.key, number: section.number, episodes } })
@@ -463,10 +467,27 @@ function TVPage({ isSaved = false }) {
         request
             .then((res) => {
                 applySaved(res)
+                if (res.data.removed) setUndo({ mongoId, name: section.name, removed: res.data.removed })
             })
             .catch((err) => {
                 console.warn(err)
                 alertError(err)
+            })
+    }
+
+    const handleUndoDelete = () => {
+        const { mongoId, removed } = undo
+        setUndo(null)
+        instance
+            .patch(`/tv/${mongoId}/restore-season`, removed)
+            .then((res) => {
+                if (serialRef.current?._id === mongoId) applySaved(res)
+            })
+            .catch((err) => {
+                console.warn(err)
+                alertError(err)
+                // Still possible to try again
+                setUndo(undo)
             })
     }
 
@@ -1149,6 +1170,12 @@ function TVPage({ isSaved = false }) {
                     else handleDeleteSeason(ratingTarget.section)
                     setRatingDialogOpen(false)
                 }}
+            />
+
+            <UndoSnackbar
+                message={undo ? `${undo.name} deleted` : ''}
+                onUndo={handleUndoDelete}
+                onClose={() => setUndo(null)}
             />
 
             <MarkWatchedDialog

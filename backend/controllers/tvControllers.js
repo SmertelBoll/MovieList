@@ -226,18 +226,70 @@ export const deleteSplitSeason = async (req, res) => {
       return res.status(404).json({ title: "Delete error", message: "tv not found" });
     }
 
-    const removed = new Set(req.body.episodes.map((e) => `${e?.season}-${e?.episode}`));
+    const keys = new Set(req.body.episodes.map((e) => `${e?.season}-${e?.episode}`));
+    const isRemoved = (season) => (e) => keys.has(`${season.season}-${e.episode}`);
+    const isSplitSeason = (s) => s.split === split && s.number === number;
+    // Before the change: what the client sends back to undo it
+    const removed = {
+      seasons: tv.toObject().seasons
+        .map((s) => ({ season: s.season, episodes: s.episodes.filter(isRemoved(s)) }))
+        .filter((s) => s.episodes.length > 0),
+      splitSeason: tv.toObject().splitSeasons.find(isSplitSeason) || null,
+    };
     for (const season of tv.seasons) {
-      season.episodes = season.episodes.filter((e) => !removed.has(`${season.season}-${e.episode}`));
+      season.episodes = season.episodes.filter((e) => !isRemoved(season)(e));
     }
-    tv.splitSeasons = tv.splitSeasons.filter((s) => !(s.split === split && s.number === number));
+    tv.splitSeasons = tv.splitSeasons.filter((s) => !isSplitSeason(s));
+    await tv.save();
+    await refreshTvStatus(req.userId, tv.tmdbId);
+
+    res.json({ success: true, results: tv, removed });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ title: "Delete error", message: "failed to delete season" });
+  }
+};
+
+const pickReview = ({ rating, comment, dateAdded }) => ({ rating, comment, dateAdded });
+
+// Undo of a season delete: takes the "removed" part of its response. Anything saved since then is kept.
+export const restoreSeason = async (req, res) => {
+  try {
+    const { seasons, splitSeason } = req.body;
+    if (!Array.isArray(seasons)) {
+      return res.status(400).json({ title: "Restore error", message: "nothing to restore" });
+    }
+
+    const tv = await TvModel.findOne({ _id: req.params.mongoId, user: req.userId });
+    if (!tv) {
+      return res.status(404).json({ title: "Restore error", message: "tv not found" });
+    }
+
+    for (const saved of seasons) {
+      let seasonDoc = tv.seasons.find((s) => s.season === Number(saved.season));
+      if (!seasonDoc) {
+        tv.seasons.push({ season: saved.season, ...pickReview(saved) });
+        seasonDoc = tv.seasons[tv.seasons.length - 1];
+      }
+      const existing = new Set(seasonDoc.episodes.map((e) => e.episode));
+      const missing = (saved.episodes || [])
+        .filter((e) => !existing.has(e.episode))
+        .map((e) => ({ episode: e.episode, ...pickReview(e), watchedCount: e.watchedCount, skipped: e.skipped }));
+      seasonDoc.episodes.push(...missing);
+      seasonDoc.episodes.sort((a, b) => a.episode - b.episode);
+    }
+
+    const split = cleanSplitKey(splitSeason?.split);
+    if (split && !tv.splitSeasons.some((s) => s.split === split && s.number === splitSeason.number)) {
+      tv.splitSeasons.push({ split, number: splitSeason.number, ...pickReview(splitSeason) });
+    }
     await tv.save();
     await refreshTvStatus(req.userId, tv.tmdbId);
 
     res.json({ success: true, results: tv });
   } catch (error) {
     console.log(error);
-    res.status(500).json({ title: "Delete error", message: "failed to delete season" });
+    res.status(500).json({ title: "Restore error", message: "failed to restore season" });
   }
 };
 
@@ -364,13 +416,15 @@ export const deleteTvSeason = async (req, res) => {
     }
 
     const seasonNumber = Number(season);
+    const removed = { seasons: tv.toObject().seasons.filter(s => s.season === seasonNumber), splitSeason: null };
     tv.seasons = tv.seasons.filter(s => s.season !== seasonNumber);
     await tv.save();
     await refreshTvStatus(userId, tv.tmdbId);
 
     res.json({
       success: true,
-      results: tv
+      results: tv,
+      removed
     });
   } catch (error) {
     console.log(error);

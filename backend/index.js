@@ -15,7 +15,7 @@ import { getUpdates } from "./controllers/updatesControllers.js";
 import { getStats, saveRuntimes } from "./controllers/statsControllers.js";
 import { getItems, getSavedIndex, updateItemStatus } from "./controllers/itemControllers.js";
 import { addMovie, getMovieByTmdbId, getMovieByMongoId, updateMovieByMongoId, removeMovie } from "./controllers/movieControllers.js";
-import { addTv, getTvByTmdbId, getTvByMongoId, removeTv, reportAired, markTvWatched, updateTvByMongoId, updateTvSeason, updateTvEpisode, markSeasonEpisodesWatched, deleteTvEpisode, deleteTvSeason, setSeasonSplit, updateSplitSeason, deleteSplitSeason } from "./controllers/tvControllers.js";
+import { addTv, getTvByTmdbId, getTvByMongoId, removeTv, reportAired, markTvWatched, updateTvByMongoId, updateTvSeason, updateTvEpisode, markSeasonEpisodesWatched, deleteTvEpisode, deleteTvSeason, setSeasonSplit, updateSplitSeason, deleteSplitSeason, restoreSeason } from "./controllers/tvControllers.js";
 
 const mongoConnection = process.env.MONGO_CONNECTION;
 mongoose
@@ -77,6 +77,7 @@ app.post("/tv/aired", checkAuth, reportAired)
 app.patch("/tv/split/:tmdbId", checkAuth, setSeasonSplit)
 app.patch("/tv/:mongoId/split-season", checkAuth, updateSplitSeason)
 app.delete("/tv/:mongoId/split-season", checkAuth, deleteSplitSeason)
+app.patch("/tv/:mongoId/restore-season", checkAuth, restoreSeason)
 app.patch("/tv/:mongoId/watched", checkAuth, markTvWatched)
 app.patch("/tv/:mongoId/season/:season/episode/:episode", checkAuth, updateTvEpisode)
 app.patch("/tv/:mongoId/season/:season/watched", checkAuth, markSeasonEpisodesWatched)
