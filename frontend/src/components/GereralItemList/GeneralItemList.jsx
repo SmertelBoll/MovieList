@@ -580,7 +580,7 @@ function GeneralItemList({
 
                     {/* End of the list: coming close to it loads more. Its height doesn't change, so nothing jumps. */}
                     {(hasMore || !isLoadedItems || isLoadFailed) &&
-                        <Box ref={endRef} sx={{ height: 40, display: "flex", justifyContent: "center", alignItems: "center" }}>
+                        <Box ref={endRef} sx={{ height: 40, mb: { xs: 2, sm: 1 }, display: "flex", justifyContent: "center", alignItems: "center" }}>
                             {isLoadFailed
                                 ? <MainButton onClick={loadMore}>Try again</MainButton>
                                 : !isLoadedItems && <CircularProgress sx={{ color: "text.main" }} />}
