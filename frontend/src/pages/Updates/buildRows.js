@@ -82,10 +82,11 @@ const tmdbSeasons = (meta) => meta.seasons
     // Only released episodes count as new. Entries cached by an older version have no airedCount.
     .map((s) => ({ ...s, episodeCount: s.airedCount ?? s.episodeCount, refs: null }))
 
-const splitSeasons = (sections) => sections.map((s) => {
+const splitSeasons = ({ sections, isArcs }) => sections.map((s) => {
     const refs = fromRanges(s.ranges)
     return {
         seasonNumber: s.number,
+        isArc: isArcs,
         name: s.name,
         airDate: s.airDate,
         episodeCount: refs.length,
@@ -116,7 +117,7 @@ export const setTvWatched = (row, watched) => {
 }
 
 export function buildTvRow(entry, meta) {
-    const seasons = (meta.split?.sections ? splitSeasons(meta.split.sections) : tmdbSeasons(meta))
+    const seasons = (meta.split?.sections ? splitSeasons(meta.split) : tmdbSeasons(meta))
         .filter((s) => s.episodeCount > 0)
     const watched = Object.fromEntries(Object.entries(entry.watched).flatMap(([season, episodes]) =>
         Object.entries(episodes).map(([episode, data]) => [episodeKey(season, episode), data])))

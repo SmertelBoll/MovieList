@@ -1,11 +1,14 @@
 // Alternative splits of a series (TMDB episode groups): TMDB often keeps a whole anime in one season. Only the display
 // changes: episodes are saved, marked and counted under their real TMDB season and episode numbers.
 
-// Saved choice of a series: '' = automatic, 'tmdb' = TMDB's own seasons, otherwise an episode group id.
-export const SPLIT_AUTO = ''
-export const SPLIT_TMDB = 'tmdb'
+// Saved choice of a series: '' = seasons, 'arcs' = story arcs. Older saves may hold 'tmdb' or an episode group id.
+export const SPLIT_SEASONS = ''
+export const SPLIT_ARCS = 'arcs'
 
+const ARCS_TYPE = 5
 const SEASONS_TYPE = 6
+// Arcs covering less of the series than this aren't offered
+const MIN_ARCS_COVERAGE = 0.8
 const ANIMATION_GENRE = 16
 const ANIME_LANGUAGES = new Set(['ja', 'zh', 'ko'])
 const SEASONS_PER_REQUEST = 20
@@ -13,19 +16,13 @@ const SEASONS_PER_REQUEST = 20
 const MERGED_SEASON_EPISODES = 30
 const NEW_SEASON_GAP_MS = 45 * 24 * 3600 * 1000
 
-const GROUP_TYPES = {
-    1: 'Air date', 2: 'Absolute', 3: 'DVD', 4: 'Digital', 5: 'Story arc', 6: 'Seasons', 7: 'TV',
-}
-
 export const episodeKey = (season, episode) => `${season}-${episode}`
 
 const regularSeasons = (data) => (data.seasons || []).filter((s) => s.season_number > 0 && s.episode_count > 0)
 const listGroups = (data) => data.episode_groups?.results || []
 
-// Groups worth offering: one part is no split
-export const getSplitOptions = (data) => listGroups(data)
-    .filter((g) => g.group_count > 1 && g.episode_count > 0)
-    .map((g) => ({ id: g.id, name: g.name, type: GROUP_TYPES[g.type] || 'Other', parts: g.group_count, episodes: g.episode_count }))
+export const isArcsChoice = (data, choice) => choice === SPLIT_ARCS
+    || listGroups(data).some((g) => g.id === choice && g.type === ARCS_TYPE)
 
 // "Staffel 01", "Season1", "第1季" -> "Season 1"; names that say more ("Season 3 Part 1", an arc) are kept.
 const sectionName = (name, number, isSeasons) => {
@@ -61,7 +58,8 @@ export function buildSections(group, episodes) {
             }),
         }))
         .filter((part) => part.episodes.length > 0)
-    if (!parts.length) return { sections: [], isClean: false }
+    if (!parts.length) return { sections: [], isClean: false, coverage: 0 }
+    const coverage = used.size / episodes.length
 
     const rest = episodes.filter((e) => !used.has(episodeKey(e.season_number, e.episode_number)))
     if (rest.length) {
@@ -80,6 +78,7 @@ export function buildSections(group, episodes) {
 
     return {
         isClean,
+        coverage,
         sections: parts.map((part, i) => ({ number: i + 1, name: sectionName(part.name, i + 1, isSeasons), episodes: part.episodes })),
     }
 }
@@ -119,33 +118,49 @@ const loadEpisodes = async (get, data, language) => {
 const pickAuto = async (get, data, candidates, episodes) => {
     const count = regularSeasons(data).length
     const groups = (await Promise.all(candidates.map((g) => loadGroup(get, g.id)))).filter(Boolean)
-    const splits = groups.map((group) => ({ groupId: group.id, ...buildSections(group, episodes) })).filter((s) => s.isClean)
+    const splits = groups.map((group) => buildSections(group, episodes)).filter((s) => s.isClean)
     if (count > 1 && splits.some((s) => s.sections.length <= count)) return null
     return splits.find((s) => s.sections.length >= count * 1.5) || null
 }
 
-// data: /tv/:id with episode_groups appended. Returns { key, groupId, autoGroupId, isSeasons, sections } where sections
-// is null for TMDB's own seasons. key identifies the split in saved season ratings: every automatic split shares one,
-// so they survive a switch to an equivalent group.
-export async function resolveSplit({ get, data, choice, language, episodes = null, needAuto = false }) {
-    const none = { key: null, groupId: null, autoGroupId: null, isSeasons: true, sections: null }
-    const isManual = Boolean(choice) && choice !== SPLIT_TMDB
-    const candidates = choice === SPLIT_AUTO || needAuto || isManual ? getAutoCandidates(data) : []
-    if (!candidates.length && !isManual) return none
+// episode_count of a group includes specials, so it can only overstate the coverage
+const getArcCandidates = (data) => {
+    const total = regularSeasons(data).reduce((sum, s) => sum + s.episode_count, 0)
+    return listGroups(data).filter((g) => g.type === ARCS_TYPE && g.group_count > 1 && g.episode_count >= total * MIN_ARCS_COVERAGE)
+}
 
-    const all = episodes || await loadEpisodes(get, data, language)
-    const auto = candidates.length ? await pickAuto(get, data, candidates, all) : null
-    const autoGroupId = auto?.groupId || null
-    if (choice === SPLIT_TMDB) return { ...none, autoGroupId }
+// The fullest group; of equal ones, one called "arc" (this type also holds sagas and watch orders), then the most detailed.
+const pickArcs = async (get, candidates, episodes) => {
+    const splits = await Promise.all(candidates.map(async ({ id, name }) => {
+        const group = await loadGroup(get, id)
+        const split = group ? buildSections(group, episodes) : { sections: [], coverage: 0 }
+        return { ...split, isNamedArc: /\barcs?\b/i.test(name) }
+    }))
+    return splits
+        .filter((s) => s.sections.length > 1 && s.coverage >= MIN_ARCS_COVERAGE)
+        .sort((a, b) => b.isClean - a.isClean || Math.round((b.coverage - a.coverage) * 20)
+            || b.isNamedArc - a.isNamedArc || b.sections.length - a.sections.length)[0] || null
+}
 
-    if (isManual) {
-        const group = await loadGroup(get, choice)
-        const { sections } = group ? buildSections(group, all) : { sections: [] }
-        if (sections.length) {
-            return { key: choice, groupId: choice, autoGroupId, isSeasons: group.type === SEASONS_TYPE, sections }
-        }
+// data: /tv/:id with episode_groups appended. sections = null: TMDB's own seasons. key identifies the split in saved
+// season ratings; it doesn't name the group, so ratings survive a switch to an equivalent one.
+// needCounts: also find how many seasons and arcs there are (arcCount 0 = no arcs to offer).
+export async function resolveSplit({ get, data, choice, language, episodes = null, needCounts = false }) {
+    const wantsArcs = isArcsChoice(data, choice)
+    const arcCandidates = wantsArcs || needCounts ? getArcCandidates(data) : []
+    const seasonCandidates = getAutoCandidates(data)
+    const all = episodes || (arcCandidates.length || seasonCandidates.length ? await loadEpisodes(get, data, language) : [])
+
+    const arcs = arcCandidates.length ? await pickArcs(get, arcCandidates, all) : null
+    const seasons = seasonCandidates.length && (!(wantsArcs && arcs) || needCounts)
+        ? await pickAuto(get, data, seasonCandidates, all) : null
+
+    const counts = {
+        seasonCount: seasons ? seasons.sections.length : regularSeasons(data).length,
+        arcCount: arcs ? arcs.sections.length : 0,
     }
-    return auto ? { key: 'auto', groupId: autoGroupId, autoGroupId, isSeasons: true, sections: auto.sections } : none
+    if (wantsArcs && arcs) return { ...counts, key: SPLIT_ARCS, isArcs: true, sections: arcs.sections }
+    return { ...counts, key: seasons ? 'auto' : null, isArcs: false, sections: seasons ? seasons.sections : null }
 }
 
 // [[season, episode], ...] -> [[season, [episodes]], ...]: episodes are saved per TMDB season

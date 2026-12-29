@@ -1,5 +1,5 @@
 import { tmdbGet } from './tmdbApi'
-import { SPLIT_AUTO, resolveSplit, slimSections } from './seasonSplit'
+import { SPLIT_SEASONS, resolveSplit, slimSections } from './seasonSplit'
 
 const todayIso = () => new Date().toLocaleDateString('sv')
 
@@ -33,16 +33,16 @@ export const slimTv = (data) => ({
 })
 
 // Metadata of a series for the cache: slimTv plus how it is split into seasons. choice = its saved seasonSplit.
-export const loadTvMeta = async (get, tmdbId, language, choice = SPLIT_AUTO) => {
+export const loadTvMeta = async (get, tmdbId, language, choice = SPLIT_SEASONS) => {
     const data = await get(`/tv/${tmdbId}`, { language, append_to_response: 'episode_groups' })
     const meta = slimTv(data)
-    const { sections } = await resolveSplit({ get, data, choice, language })
+    const { sections, isArcs } = await resolveSplit({ get, data, choice, language })
     const aired = new Map(meta.seasons.map((s) => [s.seasonNumber, s.airedCount]))
-    meta.split = { choice, sections: sections && slimSections(sections, aired) }
+    meta.split = { choice, isArcs, sections: sections && slimSections(sections, aired) }
     return meta
 }
 
-export const hasSplit = (meta, choice = SPLIT_AUTO) => meta.split?.choice === choice
+export const hasSplit = (meta, choice = SPLIT_SEASONS) => meta.split?.choice === choice
 
 // Entries cached before airedCount existed can't be used for statuses
 export const hasAiredCounts = (meta) => meta.seasons.every((s) => s.airedCount !== undefined)

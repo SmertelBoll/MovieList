@@ -59,7 +59,7 @@ const TvSchema = new mongoose.Schema(
         // Nested seasons (not created automatically when adding).
         seasons: { type: [SeasonSchema], default: [] },
 
-        // How the client splits the series into seasons: "" = automatic, "tmdb", or a TMDB episode group id. Display only:
+        // How the client splits the series into seasons: "" = seasons, "arcs" = story arcs. Display only:
         // seasons above always use TMDB numbers. Same in all copies.
         seasonSplit: { type: String, default: "" },
         splitSeasons: { type: [SplitSeasonSchema], default: [] },

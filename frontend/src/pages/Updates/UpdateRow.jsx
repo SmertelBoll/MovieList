@@ -503,7 +503,7 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
                                                         <Box
                                                             key={episode.id}
                                                             onClick={clickable
-                                                                ? () => onEpisodeEdit(ref, `S${season.seasonNumber} · E${number}`, saved)
+                                                                ? () => onEpisodeEdit(ref, `${season.isArc ? 'A' : 'S'}${season.seasonNumber} · E${number}`, saved)
                                                                 : undefined}
                                                             sx={{
                                                                 display: 'flex', alignItems: 'center', gap: 1,

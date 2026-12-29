@@ -30,9 +30,9 @@ import { getAiredSeasons, slimTv } from '../../utils/airedEpisodes'
 import { reportAired } from '../../utils/airedSync'
 import { liftHoverSx } from '../../theme/hoverSx'
 import CenteredState from '../../components/CenteredState'
-import SeasonSplitMenu from './SeasonSplitMenu'
+import SegmentedSwitch from '../../components/SegmentedSwitch'
 import { selectSavedCopies } from '../../redux/slices/SavedSlice'
-import { SPLIT_AUTO, groupBySeason, resolveSplit } from '../../utils/seasonSplit'
+import { SPLIT_ARCS, SPLIT_SEASONS, groupBySeason, isArcsChoice, resolveSplit } from '../../utils/seasonSplit'
 
 
 // Memoized episode cell: re-renders only when its own primitive props change, so saving one episode doesn't touch
@@ -96,7 +96,7 @@ function TVPage({ isSaved = false }) {
     // Chosen on this page; the saved choice of the series otherwise
     const [localChoice, setLocalChoice] = useState(null)
     const savedCopies = useSelector(selectSavedCopies('tv', serial?.tmdbId))
-    const splitChoice = localChoice ?? ((isSaved ? serial?.seasonSplit : savedCopies[0]?.seasonSplit) || SPLIT_AUTO)
+    const splitChoice = localChoice ?? ((isSaved ? serial?.seasonSplit : savedCopies[0]?.seasonSplit) || SPLIT_SEASONS)
     const [isLoading, setIsLoading] = useState(true)
 
     // Always-current serial ref for stable callbacks (no re-creation).
@@ -191,11 +191,11 @@ function TVPage({ isSaved = false }) {
         // serial.seasons holds the saved seasons on a copy's page, so TMDB's list is rebuilt from the loaded ones
         const seasons = Object.entries(seasonDetails)
             .map(([number, season]) => ({ season_number: Number(number), episode_count: Object.keys(season).length }))
-        resolveSplit({ get: tmdbGet, data: { ...data, id: data.tmdbId, seasons }, choice: splitChoice, language: tmdbLanguage, episodes, needAuto: true })
+        resolveSplit({ get: tmdbGet, data: { ...data, id: data.tmdbId, seasons }, choice: splitChoice, language: tmdbLanguage, episodes, needCounts: true })
             .then((result) => { if (!cancelled) setSplit(result) })
             .catch((err) => {
                 console.warn(err)
-                if (!cancelled) setSplit({ sections: null, isSeasons: true })
+                if (!cancelled) setSplit({ sections: null, isArcs: false, arcCount: 0, seasonCount: seasons.length })
             })
         return () => { cancelled = true }
     }, [isLoading, seasonDetails, splitChoice, tmdbLanguage])
@@ -333,6 +333,7 @@ function TVPage({ isSaved = false }) {
             return split.sections.map((s) => ({
                 number: s.number,
                 name: s.name,
+                label: `${split.isArcs ? 'A' : 'S'}${s.number}`,
                 isSplit: true,
                 cells: s.episodes.map((e) => [e.season_number, e.episode_number]),
             }))
@@ -344,18 +345,21 @@ function TVPage({ isSaved = false }) {
             return {
                 number: season,
                 name: `Season ${season}`,
+                label: `S${season}`,
                 isSplit: false,
                 cells: Array.from({ length }, (_, i) => (seasonDetails[season][nums[0] + i] ? [season, nums[0] + i] : null)),
             }
         })
     }, [split, seasonDetails])
+    // Counted here: TMDB's own total sometimes includes specials
+    const episodeCount = sections.reduce((sum, s) => sum + s.cells.filter(Boolean).length, 0)
     const maxEpisodes = useMemo(() => Math.max(...sections.map((s) => s.cells.length), 0), [sections])
 
     // What the page shows for an episode; without an alternative split these are its TMDB numbers
     const getEpisodeLabel = ([season, episode]) => {
         const section = split?.sections && sections.find((s) => s.cells.some(([a, b]) => a === season && b === episode))
         if (!section) return `S${season} · E${episode}`
-        return `S${section.number} · E${section.cells.findIndex(([a, b]) => a === season && b === episode) + 1}`
+        return `${section.label} · E${section.cells.findIndex(([a, b]) => a === season && b === episode) + 1}`
     }
 
     // Saved rating of a grid row. A season of an alternative split keeps it apart from TMDB's seasons.
@@ -730,7 +734,7 @@ function TVPage({ isSaved = false }) {
                             isHoverActive={isSaved}
                             onClick={isSaved ? () => openSeasonDialog(section) : undefined}
                         >
-                            S{section.number}
+                            {section.label}
                         </EpisodeCart>
                         </Box>
                         </Tooltip>
@@ -1017,7 +1021,7 @@ function TVPage({ isSaved = false }) {
                                 ⭐ {serial.vote_average?.toFixed(1)}
                             </Typography>
                             <Typography variant="body2" sx={{ opacity: 0.8 }}>
-                                {formatDateOnly(serial.first_air_date)} • {split?.sections && split.isSeasons ? split.sections.length : serial.number_of_seasons} Seasons • {serial.number_of_episodes} Episodes
+                                {formatDateOnly(serial.first_air_date)} • {split?.seasonCount || serial.number_of_seasons} Seasons • {episodeCount || serial.number_of_episodes} Episodes
                             </Typography>
                         </Box>
 
@@ -1060,7 +1064,18 @@ function TVPage({ isSaved = false }) {
                 {/* Legend sits outside the scroll container: inside it, it would scroll away with the episodes instead of staying centered under the title. */}
                 <Legend />
 
-                <SeasonSplitMenu serial={serial} split={split} choice={splitChoice} onChange={handleSplitChange} />
+                {split?.arcCount > 0 && (
+                    <Box sx={{ display: "flex", justifyContent: "center", mb: 3 }}>
+                        <SegmentedSwitch
+                            value={isArcsChoice(serial, splitChoice) ? SPLIT_ARCS : SPLIT_SEASONS}
+                            onChange={handleSplitChange}
+                            options={[
+                                { value: SPLIT_SEASONS, label: `Seasons · ${split.seasonCount}` },
+                                { value: SPLIT_ARCS, label: `Story arcs · ${split.arcCount}` },
+                            ]}
+                        />
+                    </Box>
+                )}
 
                 {split ? (
                     <Box sx={{ overflowX: "auto", pb: 2, px: 1, ...scrollbarSx }}>
