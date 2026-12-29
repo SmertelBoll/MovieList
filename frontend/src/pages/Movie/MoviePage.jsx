@@ -12,6 +12,7 @@ import ItemSaveDialog from '../../components/ItemSaveDialog/ItemSaveDialog'
 import ActorCart from '../../components/Carts/ActorCart'
 import TimelineCart from '../../components/Carts/TimelineCart'
 import ItemStatusButton from '../../components/ItemStatusButton'
+import SavedPageLink from '../../components/SavedPageLink'
 import SavedStatusBlock from '../../components/SavedStatusBlock'
 import EditableValue from '../../components/EditableValue'
 import StretchedLink from '../../components/StretchedLink'
@@ -274,6 +275,9 @@ function MoviePage({ isSaved = false }) {
                 alignItems: "center",
                 justifyContent: "center"
             }}>
+                {isAuth && (
+                    <SavedPageLink mediaType="movie" tmdbId={movie.tmdbId} title={movie.title} isSaved={isSaved} />
+                )}
                 {isAuth && (
                     <ItemStatusButton
                         tone="hero"

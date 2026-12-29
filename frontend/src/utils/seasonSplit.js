@@ -142,18 +142,29 @@ const pickArcs = async (get, candidates, episodes) => {
             || b.isNamedArc - a.isNamedArc || b.sections.length - a.sections.length)[0] || null
 }
 
+// Whether two splits divide the episodes in the same way; names don't matter
+const partition = (lists) => lists
+    .map((list) => list.map((e) => episodeKey(e.season_number, e.episode_number)).sort().join())
+    .sort().join('|')
+const isSameSplit = (sections, seasons, episodes) => {
+    const seasonLists = seasons
+        ? seasons.map((s) => s.episodes)
+        : [...new Set(episodes.map((e) => e.season_number))].map((n) => episodes.filter((e) => e.season_number === n))
+    return partition(sections.map((s) => s.episodes)) === partition(seasonLists)
+}
+
 // data: /tv/:id with episode_groups appended. sections = null: TMDB's own seasons. key identifies the split in saved
 // season ratings; it doesn't name the group, so ratings survive a switch to an equivalent one.
-// needCounts: also find how many seasons and arcs there are (arcCount 0 = no arcs to offer).
+// needCounts: also find how many seasons and arcs there are (arcCount 0 = no arcs to offer, or they are the same as the seasons).
 export async function resolveSplit({ get, data, choice, language, episodes = null, needCounts = false }) {
     const wantsArcs = isArcsChoice(data, choice)
     const arcCandidates = wantsArcs || needCounts ? getArcCandidates(data) : []
     const seasonCandidates = getAutoCandidates(data)
     const all = episodes || (arcCandidates.length || seasonCandidates.length ? await loadEpisodes(get, data, language) : [])
 
-    const arcs = arcCandidates.length ? await pickArcs(get, arcCandidates, all) : null
-    const seasons = seasonCandidates.length && (!(wantsArcs && arcs) || needCounts)
-        ? await pickAuto(get, data, seasonCandidates, all) : null
+    const seasons = seasonCandidates.length ? await pickAuto(get, data, seasonCandidates, all) : null
+    const foundArcs = arcCandidates.length ? await pickArcs(get, arcCandidates, all) : null
+    const arcs = foundArcs && !isSameSplit(foundArcs.sections, seasons?.sections, all) ? foundArcs : null
 
     const counts = {
         seasonCount: seasons ? seasons.sections.length : regularSeasons(data).length,

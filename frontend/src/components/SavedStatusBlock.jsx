@@ -7,7 +7,8 @@ import { formatDateOnly } from '../utils/dates'
 import { getMainStatus, getStatusLabel } from '../utils/status'
 import StatusChip from './StatusChip'
 
-// Movie/tv page header: the status (click to change) and links to the saved entries.
+// Movie/tv page header: the status (click to change) and, on an entry page, links to the other entries (repeat
+// viewings). SavedPageLink leads to the entry from the TMDB page.
 function SavedStatusBlock({ mediaType, tmdbId, title, currentId = null, onChanged }) {
     const copies = useSelector(selectSavedCopies(mediaType, tmdbId))
     const [changeStatus, dialog] = useStatusChange()
@@ -22,7 +23,7 @@ function SavedStatusBlock({ mediaType, tmdbId, title, currentId = null, onChange
         if (result) onChanged?.(result)
     }
 
-    const others = copies.filter((copy) => copy.mongoId !== currentId)
+    const others = currentId ? copies.filter((copy) => copy.mongoId !== currentId) : []
 
     return (
         <Box sx={{ display: 'flex', gap: { xs: 1, sm: 2 }, flexWrap: 'wrap', alignItems: 'center', width: '100%', justifyContent: { xs: 'center', sm: 'flex-start' } }}>
@@ -31,7 +32,7 @@ function SavedStatusBlock({ mediaType, tmdbId, title, currentId = null, onChange
             {others.map((copy) => (
                 <Chip
                     key={copy.mongoId}
-                    label={copies.length === 1 ? 'My entry' : `My entry · ${formatDateOnly(copy.dateAdded) || 'no date'}${isMixed ? ` · ${getStatusLabel(copy.status)}` : ''}`}
+                    label={`Other entry · ${formatDateOnly(copy.dateAdded) || 'no date'}${isMixed ? ` · ${getStatusLabel(copy.status)}` : ''}`}
                     variant="outlined"
                     component={Link}
                     to={`/user/${mediaType}/${copy.mongoId}`}

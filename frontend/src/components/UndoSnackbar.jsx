@@ -1,39 +1,69 @@
-import { Button, Snackbar } from '@mui/material'
+import { Box, ButtonBase, IconButton, Snackbar, Typography } from '@mui/material'
+import { keyframes } from '@mui/system'
+import CloseIcon from '@mui/icons-material/Close'
+import UndoIcon from '@mui/icons-material/Undo'
+import { BOTTOM_NAV_HEIGHT } from './Footer'
 
 const DURATION_MS = 12000
 
-// "Deleted" message with an Undo button; an empty message = hidden.
+const shrink = keyframes`
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+`
+
+// "Deleted" message with an Undo button; an empty message = hidden. The line at the bottom shows the time left.
 function UndoSnackbar({ message, onUndo, onClose }) {
     if (!message) return null
     return (
         <Snackbar
             open
-            message={message}
-            autoHideDuration={DURATION_MS}
-            // A click elsewhere on the page must not take the chance to undo away
-            onClose={(event, reason) => { if (reason !== 'clickaway') onClose() }}
-            anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-            action={(
-                <Button
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+            sx={{
+                left: { xs: 12, sm: 24 },
+                // Phones: clear of the scroll-to-top button
+                right: { xs: 80, sm: 'auto' },
+                bottom: { xs: `calc(${BOTTOM_NAV_HEIGHT}px + 16px + env(safe-area-inset-bottom))`, sm: 64 },
+                justifyContent: 'flex-start',
+            }}
+        >
+            <Box
+                role="status"
+                sx={{
+                    position: 'relative', overflow: 'hidden', minWidth: 0,
+                    display: 'flex', alignItems: 'center', gap: 1, pl: 2, pr: 1, py: 1,
+                    bgcolor: 'bg.second', color: 'text.main', borderRadius: 2, boxShadow: 6,
+                    // Hovering stops the clock
+                    '&:hover .undo-timer': { animationPlayState: 'paused' },
+                }}
+            >
+                <Typography variant="body2" noWrap sx={{ minWidth: 0, mr: 1 }}>{message}</Typography>
+                <ButtonBase
                     onClick={onUndo}
+                    disableRipple
                     sx={{
-                        color: 'yellow.contrastText', bgcolor: 'yellow.main', borderRadius: 2, px: 2, fontWeight: 700,
-                        '&:hover': { bgcolor: 'yellow.dark' },
+                        display: 'inline-flex', gap: 0.5, flexShrink: 0, height: 32, px: 1.5, borderRadius: 1,
+                        bgcolor: 'yellow.main', color: 'yellow.contrastText',
+                        transition: 'background-color 0.15s',
+                        '@media (hover: hover) and (pointer: fine)': { '&:hover': { bgcolor: 'yellow.dark' } },
                     }}
                 >
-                    Undo
-                </Button>
-            )}
-            sx={{
-                // Phones: above the bottom nav and clear of the scroll-to-top button
-                bottom: { xs: 'calc(56px + 16px + env(safe-area-inset-bottom))', sm: 24 },
-                right: { xs: 80, sm: 'auto' },
-                '& .MuiSnackbarContent-root': {
-                    bgcolor: 'bg.second', color: 'text.main', borderRadius: 2, boxShadow: 4,
-                    border: '1px solid', borderColor: 'yellow.main', flexWrap: 'nowrap',
-                },
-            }}
-        />
+                    <UndoIcon sx={{ fontSize: 18 }} />
+                    <Typography variant="body2" component="span" sx={{ color: 'inherit', fontWeight: 600 }}>Undo</Typography>
+                </ButtonBase>
+                <IconButton size="small" aria-label="close" onClick={onClose} sx={{ color: 'text.second', flexShrink: 0 }}>
+                    <CloseIcon fontSize="small" />
+                </IconButton>
+                <Box
+                    className="undo-timer"
+                    onAnimationEnd={onClose}
+                    sx={{
+                        position: 'absolute', left: 0, right: 0, bottom: 0, height: 3,
+                        bgcolor: 'yellow.main', transformOrigin: 'left',
+                        animation: `${shrink} ${DURATION_MS}ms linear forwards`,
+                    }}
+                />
+            </Box>
+        </Snackbar>
     )
 }
 

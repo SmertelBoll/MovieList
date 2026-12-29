@@ -19,6 +19,7 @@ import ActorCart from '../../components/Carts/ActorCart'
 import EpisodeCart from '../../components/Carts/EpisodeCart'
 import DropdownMenu from '../../components/_customMUI/DropdownMenu'
 import ItemStatusButton from '../../components/ItemStatusButton'
+import SavedPageLink from '../../components/SavedPageLink'
 import SavedStatusBlock from '../../components/SavedStatusBlock'
 import EditableValue from '../../components/EditableValue'
 import StretchedLink from '../../components/StretchedLink'
@@ -29,6 +30,7 @@ import { tmdbGet } from '../../utils/tmdbApi'
 import { getAiredSeasons, slimTv } from '../../utils/airedEpisodes'
 import { reportAired } from '../../utils/airedSync'
 import { liftHoverSx } from '../../theme/hoverSx'
+import HoldTooltip from '../../components/HoldTooltip'
 import UndoSnackbar from '../../components/UndoSnackbar'
 import CenteredState from '../../components/CenteredState'
 import SegmentedSwitch from '../../components/SegmentedSwitch'
@@ -746,8 +748,7 @@ function TVPage({ isSaved = false }) {
                 const seasonCell = getSeasonCell(section);
                 return (
                     <Box key={section.number} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                        <Tooltip title={section.isSplit ? section.name : ''} arrow placement="top">
-                        <Box component="span" sx={{ display: "inline-flex" }}>
+                        <HoldTooltip title={section.isSplit ? section.name : ''}>
                         <EpisodeCart
                             unique_key={section.number}
                             backgroundColor={getRatingColor()}
@@ -757,8 +758,7 @@ function TVPage({ isSaved = false }) {
                         >
                             {section.label}
                         </EpisodeCart>
-                        </Box>
-                        </Tooltip>
+                        </HoldTooltip>
                         {isSaved && (() => {
                             const wc = getSeasonWatchedCount(section);
                             return (
@@ -893,6 +893,9 @@ function TVPage({ isSaved = false }) {
                 justifyContent: "center"
             }}>
                 {isAuth && (
+                    <SavedPageLink mediaType="tv" tmdbId={serial.tmdbId} title={serial.name} isSaved={isSaved} />
+                )}
+                {isAuth && (
                     <ItemStatusButton
                         tone="hero"
                         mediaType="tv"
@@ -964,7 +967,7 @@ function TVPage({ isSaved = false }) {
                         alignItems: { xs: "center", sm: "stretch" }
                     }}>
                         {/* Title */}
-                        <Typography variant="heroTitle" sx={{ overflowWrap: "anywhere" }}>
+                        <Typography variant="heroTitle" sx={{ overflowWrap: "anywhere", pr: { xs: 0, sm: "180px", xl: 0 } }}>
                             {serial.name}
                         </Typography>
 
