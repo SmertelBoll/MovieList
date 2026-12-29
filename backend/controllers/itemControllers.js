@@ -42,7 +42,7 @@ export const getItems = async (req, res) => {
       }
       return [
         { $match: conditions.length ? { ...match, $and: conditions } : match },
-        { $project: { seasons: 0, airedSeasons: 0 } },
+        { $project: { seasons: 0, airedSeasons: 0, splitSeasons: 0 } },
         { $addFields: { media_type: mediaType } },
       ];
     };
@@ -86,7 +86,7 @@ export const getSavedIndex = async (req, res) => {
     const fields = { tmdbId: 1, status: 1, customType: 1, dateAdded: 1, rating: 1 };
     const [movies, tvs] = await Promise.all([
       MovieModel.find({ user: req.userId }, fields).lean(),
-      TvModel.find({ user: req.userId }, fields).lean(),
+      TvModel.find({ user: req.userId }, { ...fields, seasonSplit: 1 }).lean(),
     ]);
 
     const results = {};
@@ -98,6 +98,7 @@ export const getSavedIndex = async (req, res) => {
         tags: normalizeTags(doc.customType),
         dateAdded: doc.dateAdded ?? null,
         rating: doc.rating ?? null,
+        ...(doc.seasonSplit && { seasonSplit: doc.seasonSplit }),
       });
     };
     movies.forEach(add("movie"));

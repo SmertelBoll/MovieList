@@ -10,7 +10,8 @@ import { getMainStatus } from '../../utils/status'
 import { getTmdbLanguage } from '../../utils/languages'
 import { cacheGet, cacheSet, isFresh } from '../../utils/tmdbCache'
 import { toDateOnlyISO } from '../../utils/dates'
-import { hasAiredCounts, slimTv } from '../../utils/airedEpisodes'
+import { hasAiredCounts, hasSplit, loadTvMeta } from '../../utils/airedEpisodes'
+import { episodeKey, groupBySeason } from '../../utils/seasonSplit'
 import { fetchSavedDoc } from '../../utils/savedItems'
 import { getTags } from '../../utils/tags'
 import { NO_TAG, setViewMode } from '../../redux/slices/ConfigSlice'
@@ -22,7 +23,7 @@ import MarkWatchedDialog from '../../components/MarkWatchedDialog/MarkWatchedDia
 import UpdateRow from './UpdateRow'
 import {
     DROPPED_SEED_STATUSES, SEED_STATUSES, VIEWS, isCollectionVisible, getMute, todayIso,
-    slimCollection, buildTvRow, mergeTvRow, buildCollectionRow, mergeCollectionRow, collectionTotals,
+    slimCollection, buildTvRow, mergeTvRow, setTvWatched, buildCollectionRow, mergeCollectionRow, collectionTotals,
 } from './buildRows'
 import { tmdbGet as tmdbRequest } from '../../utils/tmdbApi'
 import CenteredState from '../../components/CenteredState'
@@ -93,7 +94,7 @@ function UpdatesPage() {
     const [sortDirection, setSortDirection] = useState(SORT_OPTIONS['Recently watched'].order)
 
     const [movieDialog, setMovieDialog] = useState(null) // { mode, item }
-    const [episodeDialog, setEpisodeDialog] = useState(null) // { row, seasonNumber, episode, initial }
+    const [episodeDialog, setEpisodeDialog] = useState(null) // { row, ref, label, initial }
 
     const tmdbGet = useCallback((path, params = {}) => tmdbRequest(path, { language: tmdbLanguage, ...params }), [tmdbLanguage])
 
@@ -146,7 +147,7 @@ function UpdatesPage() {
                     const row = buildTvRow(entry, cached.d)
                     if (isShown(row)) rowsByKey.set(row.key, row)
                 }
-                if (!isFresh('tv', cached) || !hasAiredCounts(cached.d)) tasks.push({ type: 'tv', entry })
+                if (!isFresh('tv', cached) || !hasAiredCounts(cached.d) || !hasSplit(cached.d, entry.seasonSplit)) tasks.push({ type: 'tv', entry })
             }
 
             for (const seed of seeds) {
@@ -212,7 +213,7 @@ function UpdatesPage() {
             await mapLimit(tasks, CONCURRENCY, async (task) => {
                 try {
                     if (task.type === 'tv') {
-                        const meta = slimTv(await tmdbGet(`/tv/${task.entry.tmdbId}`))
+                        const meta = await loadTvMeta(tmdbRequest, task.entry.tmdbId, tmdbLanguage, task.entry.seasonSplit)
                         cacheSet('tv', tmdbLanguage, task.entry.tmdbId, meta)
                         emit(buildTvRow(task.entry, meta))
                     } else if (task.type === 'seed') {
@@ -322,31 +323,14 @@ function UpdatesPage() {
         }))
     }, [])
 
-    // entries: { [episodeNumber]: data }; one episode is a special case of bulk marking. removed = episode numbers
-    // (strings) taken out of the DB.
-    const patchEpisodes = useCallback((rowKey, seasonNumber, entries, removed = []) => {
+    // entries: { "season-episode": data }; one episode is a special case of bulk marking. removed = keys taken out of
+    // the DB.
+    const patchEpisodes = useCallback((rowKey, entries, removed = []) => {
         setRows((prev) => prev.map((row) => {
             if (row.key !== rowKey) return row
-            const seasons = row.seasons.map((s) => {
-                if (s.seasonNumber !== seasonNumber) return s
-                const watchedEpisodes = { ...s.watchedEpisodes, ...entries }
-                removed.forEach((key) => { delete watchedEpisodes[key] })
-                return {
-                    ...s,
-                    watchedEpisodes,
-                    unwatchedCount: Math.max(0, s.episodeCount - Object.keys(watchedEpisodes).length),
-                }
-            })
-            const unwatchedCount = seasons.reduce((sum, s) => sum + s.unwatchedCount, 0)
-            return {
-                ...row,
-                seasons,
-                lastActivity: Date.now(),
-                unwatchedCount,
-                latestDate: seasons
-                    .filter((s) => s.unwatchedCount > 0)
-                    .reduce((max, s) => (s.airDate > max ? s.airDate : max), ''),
-            }
+            const watched = { ...row.watched, ...entries }
+            removed.forEach((key) => { delete watched[key] })
+            return { ...setTvWatched(row, watched), lastActivity: Date.now() }
         }))
     }, [])
 
@@ -442,56 +426,55 @@ function UpdatesPage() {
         enqueue(userId, op).catch((err) => console.warn(err))
     }, [userId])
 
-    const handleEpisodeMark = useCallback((row, seasonNumber, episodeNumber) => {
+    // ref = [season, episode] in TMDB numbers, whatever season the row shows the episode in
+    const handleEpisodeMark = useCallback((row, [season, episode]) => {
         const data = { dateAdded: toDateOnlyISO(new Date()), watchedCount: 1, rating: null, comment: '' }
-        patchEpisodes(row.key, seasonNumber, { [String(episodeNumber)]: data })
-        sendChange(episodeSetOp(row.mongoId, seasonNumber, episodeNumber, data))
+        patchEpisodes(row.key, { [episodeKey(season, episode)]: data })
+        sendChange(episodeSetOp(row.mongoId, season, episode, data))
     }, [patchEpisodes, sendChange])
 
-    // Mark all unwatched episodes of a season in one request. Bulk and only reversible per episode, so a dialog asks
-    // for the watch date first.
-    // State: { row, seasonNumber, episodeNumbers }.
+    // Mark all unwatched episodes of a season at once. Bulk and only reversible per episode, so a dialog asks for the
+    // watch date first.
+    // State: { row, name, refs }.
     const [markDialog, setMarkDialog] = useState(null)
-    const handleSeasonMarkAll = useCallback((row, seasonNumber, episodeNumbers) => {
-        if (!episodeNumbers.length) return
-        setMarkDialog({ row, seasonNumber, episodeNumbers })
+    const handleSeasonMarkAll = useCallback((row, name, refs) => {
+        if (!refs.length) return
+        setMarkDialog({ row, name, refs })
     }, [])
 
     const handleConfirmMarkAll = useCallback((dateAdded) => {
         if (!markDialog) return
-        const { row, seasonNumber, episodeNumbers } = markDialog
+        const { row, refs } = markDialog
         setMarkDialog(null)
         const data = { dateAdded, watchedCount: 1, rating: null, comment: '' }
-        patchEpisodes(
-            row.key,
-            seasonNumber,
-            Object.fromEntries(episodeNumbers.map((n) => [String(n), data]))
-        )
-        sendChange(seasonWatchedOp(row.mongoId, seasonNumber, episodeNumbers, dateAdded))
+        patchEpisodes(row.key, Object.fromEntries(refs.map(([season, episode]) => [episodeKey(season, episode), data])))
+        groupBySeason(refs).forEach(([season, episodes]) => {
+            sendChange(seasonWatchedOp(row.mongoId, season, episodes, dateAdded))
+        })
     }, [markDialog, patchEpisodes, sendChange])
 
-    const handleEpisodeEdit = useCallback((row, seasonNumber, episodeNumber, initial) => {
-        setEpisodeDialog({ row, seasonNumber, episodeNumber, initial })
+    const handleEpisodeEdit = useCallback((row, ref, label, initial) => {
+        setEpisodeDialog({ row, ref, label, initial })
     }, [])
 
     const handleEpisodeSave = useCallback((values) => {
         if (!episodeDialog) return
-        const { row, seasonNumber, episodeNumber } = episodeDialog
-        patchEpisodes(row.key, seasonNumber, {
-            [String(episodeNumber)]: {
+        const { row, ref: [season, episode] } = episodeDialog
+        patchEpisodes(row.key, {
+            [episodeKey(season, episode)]: {
                 ...values,
                 dateAdded: values.dateAdded ? new Date(values.dateAdded).toISOString() : null,
             },
         })
-        sendChange(episodeSetOp(row.mongoId, seasonNumber, episodeNumber, values))
+        sendChange(episodeSetOp(row.mongoId, season, episode, values))
         setEpisodeDialog(null)
     }, [episodeDialog, patchEpisodes, sendChange])
 
     const handleEpisodeDelete = useCallback(() => {
         if (!episodeDialog) return
-        const { row, seasonNumber, episodeNumber } = episodeDialog
-        patchEpisodes(row.key, seasonNumber, {}, [String(episodeNumber)])
-        sendChange(episodeDeleteOp(row.mongoId, seasonNumber, episodeNumber))
+        const { row, ref: [season, episode] } = episodeDialog
+        patchEpisodes(row.key, {}, [episodeKey(season, episode)])
+        sendChange(episodeDeleteOp(row.mongoId, season, episode))
         setEpisodeDialog(null)
     }, [episodeDialog, patchEpisodes, sendChange])
 
@@ -612,9 +595,9 @@ function UpdatesPage() {
                             onUnmute={handleUnmute}
                             onMoviePlus={handleMoviePlus}
                             onMovieCheck={handleMovieCheck}
-                            onEpisodeMark={(seasonNumber, episodeNumber) => handleEpisodeMark(row, seasonNumber, episodeNumber)}
-                            onSeasonMarkAll={(seasonNumber, episodeNumbers) => handleSeasonMarkAll(row, seasonNumber, episodeNumbers)}
-                            onEpisodeEdit={(seasonNumber, episodeNumber, initial) => handleEpisodeEdit(row, seasonNumber, episodeNumber, initial)}
+                            onEpisodeMark={(ref) => handleEpisodeMark(row, ref)}
+                            onSeasonMarkAll={(name, refs) => handleSeasonMarkAll(row, name, refs)}
+                            onEpisodeEdit={(ref, label, initial) => handleEpisodeEdit(row, ref, label, initial)}
                         />
                     ))}
                 </Box>
@@ -631,9 +614,9 @@ function UpdatesPage() {
 
             <MarkWatchedDialog
                 open={Boolean(markDialog)}
-                title={markDialog ? `${markDialog.row.title} · Season ${markDialog.seasonNumber}` : ''}
+                title={markDialog ? `${markDialog.row.title} · ${markDialog.name}` : ''}
                 description={markDialog
-                    ? `Mark ${markDialog.episodeNumbers.length} remaining ${markDialog.episodeNumbers.length === 1 ? 'episode' : 'episodes'} as watched. Choose the date they were watched.`
+                    ? `Mark ${markDialog.refs.length} remaining ${markDialog.refs.length === 1 ? 'episode' : 'episodes'} as watched. Choose the date they were watched.`
                     : ''}
                 onClose={() => setMarkDialog(null)}
                 onConfirm={handleConfirmMarkAll}
@@ -642,7 +625,7 @@ function UpdatesPage() {
             <SeasonEpisodeDialog
                 open={Boolean(episodeDialog)}
                 mode="episode"
-                title={episodeDialog ? `S${episodeDialog.seasonNumber} · E${episodeDialog.episodeNumber}` : ''}
+                title={episodeDialog?.label || ''}
                 initial={episodeDialog?.initial || {}}
                 onClose={() => setEpisodeDialog(null)}
                 onSave={handleEpisodeSave}

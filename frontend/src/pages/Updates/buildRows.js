@@ -3,6 +3,7 @@
 
 import { STATUSES } from '../../utils/status'
 import { cleanCollectionName } from '../../utils/tmdb'
+import { episodeKey, fromRanges } from '../../utils/seasonSplit'
 
 // What brings a collection into the list: a movie watched, being watched or skipped (the next parts are still of
 // interest). One dropped movie takes the whole collection to the Dropped view.
@@ -74,18 +75,52 @@ const toMs = (value) => {
 
 const latestDateOf = (items, dateOf) => items.reduce((max, item) => (dateOf(item) > max ? dateOf(item) : max), '')
 
-export function buildTvRow(entry, meta) {
+// Seasons as TMDB has them. refs ([season, episode] in TMDB numbers) are unknown until the episodes load: long series
+// don't always start from 1.
+const tmdbSeasons = (meta) => meta.seasons
+    .filter((s) => isSeasonReleased(s.airDate))
     // Only released episodes count as new. Entries cached by an older version have no airedCount.
-    const released = meta.seasons
-        .filter((s) => isSeasonReleased(s.airDate))
-        .map((s) => ({ ...s, episodeCount: s.airedCount ?? s.episodeCount }))
-        .filter((s) => s.episodeCount > 0)
-    const seasons = released.map((s) => {
-        const watchedEpisodes = entry.watched[String(s.seasonNumber)] || {}
-        const unwatchedCount = Math.max(0, s.episodeCount - Object.keys(watchedEpisodes).length)
-        return { ...s, watchedEpisodes, unwatchedCount }
-    })
+    .map((s) => ({ ...s, episodeCount: s.airedCount ?? s.episodeCount, refs: null }))
+
+const splitSeasons = (sections) => sections.map((s) => {
+    const refs = fromRanges(s.ranges)
     return {
+        seasonNumber: s.number,
+        name: s.name,
+        airDate: s.airDate,
+        episodeCount: refs.length,
+        refs,
+        upcoming: fromRanges(s.upcoming),
+    }
+})
+
+// Puts the watched episodes (Map-like object "season-episode" -> data) into the seasons
+const withWatched = (seasons, watched) => {
+    const countBySeason = {}
+    Object.keys(watched).forEach((key) => {
+        const season = key.split('-')[0]
+        countBySeason[season] = (countBySeason[season] || 0) + 1
+    })
+    return seasons.map((s) => {
+        const handled = s.refs
+            ? s.refs.filter(([season, episode]) => watched[episodeKey(season, episode)]).length
+            : countBySeason[s.seasonNumber] || 0
+        return { ...s, unwatchedCount: Math.max(0, s.episodeCount - handled) }
+    })
+}
+
+// New watched episodes of a shown series: counters and totals follow
+export const setTvWatched = (row, watched) => {
+    const seasons = withWatched(row.seasons, watched)
+    return { ...row, watched, seasons, ...tvTotals(seasons) }
+}
+
+export function buildTvRow(entry, meta) {
+    const seasons = (meta.split?.sections ? splitSeasons(meta.split.sections) : tmdbSeasons(meta))
+        .filter((s) => s.episodeCount > 0)
+    const watched = Object.fromEntries(Object.entries(entry.watched).flatMap(([season, episodes]) =>
+        Object.entries(episodes).map(([episode, data]) => [episodeKey(season, episode), data])))
+    return setTvWatched({
         key: `tv-${entry.tmdbId}`,
         kind: 'tv',
         id: entry.tmdbId,
@@ -96,8 +131,7 @@ export function buildTvRow(entry, meta) {
         posterPath: meta.posterPath,
         seasons,
         lastActivity: toMs(entry.lastWatched),
-        ...tvTotals(seasons),
-    }
+    }, watched)
 }
 
 // Series totals over the shown seasons (specials are filtered out) so "X of Y" are comparable.
@@ -112,12 +146,7 @@ function tvTotals(seasons) {
 // Updates a shown series with fresh TMDB metadata. What's watched comes from the row on screen, not from the
 // response fetched at load: the user may have marked something during the refresh.
 export function mergeTvRow(existing, fresh) {
-    const seasons = fresh.seasons.map((s) => {
-        const shown = existing.seasons.find((x) => x.seasonNumber === s.seasonNumber)
-        const watchedEpisodes = shown ? shown.watchedEpisodes : s.watchedEpisodes
-        return { ...s, watchedEpisodes, unwatchedCount: Math.max(0, s.episodeCount - Object.keys(watchedEpisodes).length) }
-    })
-    return { ...existing, title: fresh.title, posterPath: fresh.posterPath, seasons, ...tvTotals(seasons) }
+    return setTvWatched({ ...existing, title: fresh.title, posterPath: fresh.posterPath, seasons: fresh.seasons }, existing.watched)
 }
 
 export function buildCollectionRow(meta, savedByTmdbId) {

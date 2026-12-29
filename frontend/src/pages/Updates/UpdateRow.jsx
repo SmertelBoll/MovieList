@@ -21,6 +21,7 @@ import LockIcon from '@mui/icons-material/Lock'
 import { DIMMED_POSTER_SX, isDimmedStatus } from '../../utils/status'
 import { tmdbImageOrDefault } from '../../utils/tmdbImage'
 import { tmdbGet } from '../../utils/tmdbApi'
+import { episodeKey, groupBySeason } from '../../utils/seasonSplit'
 
 
 const poster = (path) => tmdbImageOrDefault(path, 'w185')
@@ -76,18 +77,25 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
     const [open, setOpen] = useState(false)
     // A set, not one value: seasons expand independently.
     const [openSeasons, setOpenSeasons] = useState(() => new Set())
+    // Keyed by TMDB season; a season of an alternative split can take episodes from several
     const [episodesBySeason, setEpisodesBySeason] = useState({})
     const [loadingSeason, setLoadingSeason] = useState(null)
 
     const canEditEpisodes = row.kind === 'tv' && Boolean(row.mongoId)
 
     // Episodes are fetched only when a season is actually expanded; loaded ones aren't fetched twice.
-    const loadSeasonEpisodes = async (seasonNumber) => {
-        if (episodesBySeason[seasonNumber]) return
+    const loadSeasonEpisodes = async (season) => {
+        const missing = (season.refs ? groupBySeason(season.refs).map(([number]) => number) : [season.seasonNumber])
+            .filter((number) => !episodesBySeason[number])
+        if (!missing.length) return
         try {
-            setLoadingSeason(seasonNumber)
-            const data = await tmdbGet(`/tv/${row.id}/season/${seasonNumber}`, { language: tmdbLanguage })
-            setEpisodesBySeason((prev) => ({ ...prev, [seasonNumber]: data.episodes || [] }))
+            setLoadingSeason(season.seasonNumber)
+            const loaded = await Promise.all(missing.map((number) =>
+                tmdbGet(`/tv/${row.id}/season/${number}`, { language: tmdbLanguage })))
+            setEpisodesBySeason((prev) => ({
+                ...prev,
+                ...Object.fromEntries(missing.map((number, i) => [number, loaded[i].episodes || []])),
+            }))
         } catch (err) {
             console.warn(err)
             alertError(err, 'Failed to load episodes')
@@ -96,7 +104,8 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
         }
     }
 
-    const toggleSeason = async (seasonNumber) => {
+    const toggleSeason = async (season) => {
+        const { seasonNumber } = season
         const wasOpen = openSeasons.has(seasonNumber)
         setOpenSeasons((prev) => {
             const next = new Set(prev)
@@ -104,7 +113,7 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
             else next.add(seasonNumber)
             return next
         })
-        if (!wasOpen) await loadSeasonEpisodes(seasonNumber)
+        if (!wasOpen) await loadSeasonEpisodes(season)
     }
 
     // Expanding a series opens the season with the lowest-numbered unwatched episode (skipped don't count); other
@@ -118,18 +127,30 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
                 .filter((season) => season.unwatchedCount > 0)
                 .reduce((min, season) => (min && min.seasonNumber < season.seasonNumber ? min : season), null)
             setOpenSeasons(new Set(target ? [target.seasonNumber] : []))
-            if (target) loadSeasonEpisodes(target.seasonNumber)
+            if (target) loadSeasonEpisodes(target)
         }
     }
 
-    // Numbers of a season's unwatched episodes: the real numbers if episodes are loaded (not always 1..N),
+    // Unwatched episodes of a season as [season, episode]: the real numbers if they are known (not always 1..N),
     // otherwise 1..episodeCount.
-    const unwatchedNumbers = (season) => {
+    const unwatchedRefs = (season) => {
         const loaded = episodesBySeason[season.seasonNumber]
-        const all = loaded
-            ? loaded.slice(0, season.episodeCount).map((e) => e.episode_number)
-            : Array.from({ length: season.episodeCount }, (_, i) => i + 1)
-        return all.filter((n) => !season.watchedEpisodes[String(n)])
+        const all = season.refs || (loaded
+            ? loaded.slice(0, season.episodeCount).map((e) => [season.seasonNumber, e.episode_number])
+            : Array.from({ length: season.episodeCount }, (_, i) => [season.seasonNumber, i + 1]))
+        return all.filter(([s, e]) => !row.watched[episodeKey(s, e)])
+    }
+
+    // Loaded episodes to show; the ones not released yet are left out unless already marked.
+    const listEpisodes = (season) => {
+        const find = ([s, e]) => episodesBySeason[s]?.find((item) => item.episode_number === e)
+        const all = season.refs
+            ? [...season.refs, ...season.upcoming].map((ref, i) => ({ ref, number: i + 1, episode: find(ref) }))
+            : (episodesBySeason[season.seasonNumber] || [])
+                .map((episode) => ({ ref: [season.seasonNumber, episode.episode_number], number: episode.episode_number, episode }))
+        return all
+            .map((item) => ({ ...item, saved: row.watched[episodeKey(...item.ref)] }))
+            .filter((item, i) => item.episode && (i < season.episodeCount || item.saved))
     }
 
     const isCaughtUp = row.unwatchedCount === 0
@@ -403,7 +424,7 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
                                         sx={{ borderRadius: 2, overflow: 'hidden', border: '1px solid', borderColor: 'divider' }}
                                     >
                                         <Box
-                                            onClick={() => toggleSeason(season.seasonNumber)}
+                                            onClick={() => toggleSeason(season)}
                                             sx={{
                                                 display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, p: 1,
                                                 cursor: 'pointer',
@@ -442,7 +463,7 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
                                                         // Otherwise the click would also expand/collapse the
                                                         // season
                                                         e.stopPropagation()
-                                                        onSeasonMarkAll(season.seasonNumber, unwatchedNumbers(season))
+                                                        onSeasonMarkAll(season.name || `Season ${season.seasonNumber}`, unwatchedRefs(season))
                                                     }}
                                                     sx={{
                                                         flexShrink: 0, px: 1, py: 0.25, borderRadius: 1, cursor: 'pointer',
@@ -475,17 +496,14 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
                                                     </Typography>
                                                 )}
                                                 {/* Episodes not released yet are hidden, unless already marked */}
-                                                {(episodesBySeason[season.seasonNumber] || [])
-                                                    .filter((episode, i) => i < season.episodeCount || season.watchedEpisodes[String(episode.episode_number)])
-                                                    .map((episode) => {
-                                                    const saved = season.watchedEpisodes[String(episode.episode_number)]
+                                                {listEpisodes(season).map(({ episode, ref, number, saved }) => {
                                                     const watched = Boolean(saved)
                                                     const clickable = watched && canEditEpisodes
                                                     return (
                                                         <Box
                                                             key={episode.id}
                                                             onClick={clickable
-                                                                ? () => onEpisodeEdit(season.seasonNumber, episode.episode_number, saved)
+                                                                ? () => onEpisodeEdit(ref, `S${season.seasonNumber} · E${number}`, saved)
                                                                 : undefined}
                                                             sx={{
                                                                 display: 'flex', alignItems: 'center', gap: 1,
@@ -505,7 +523,7 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
                                                             <EpisodeMark saved={saved} />
 
                                                             <Typography variant="body2" color="text.main" sx={{ flexGrow: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                                                                {episode.episode_number}. {episode.name}
+                                                                {number}. {episode.name}
                                                             </Typography>
 
                                                             {watched ? (
@@ -516,7 +534,7 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
                                                                 <Box
                                                                     onClick={(e) => {
                                                                         e.stopPropagation()
-                                                                        onEpisodeMark(season.seasonNumber, episode.episode_number)
+                                                                        onEpisodeMark(ref)
                                                                     }}
                                                                     sx={{
                                                                         flexShrink: 0, px: 1, py: 0.25, borderRadius: 1, cursor: 'pointer',

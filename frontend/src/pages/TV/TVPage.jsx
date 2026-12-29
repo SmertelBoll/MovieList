@@ -30,6 +30,9 @@ import { getAiredSeasons, slimTv } from '../../utils/airedEpisodes'
 import { reportAired } from '../../utils/airedSync'
 import { liftHoverSx } from '../../theme/hoverSx'
 import CenteredState from '../../components/CenteredState'
+import SeasonSplitMenu from './SeasonSplitMenu'
+import { selectSavedCopies } from '../../redux/slices/SavedSlice'
+import { SPLIT_AUTO, groupBySeason, resolveSplit } from '../../utils/seasonSplit'
 
 
 // Memoized episode cell: re-renders only when its own primitive props change, so saving one episode doesn't touch
@@ -88,6 +91,12 @@ function TVPage({ isSaved = false }) {
     const ratingLevels = useMemo(() => getRatingLevels(ratingSystem), [ratingSystem])
     const [serial, setSerial] = useState(null)
     const [seasonDetails, setSeasonDetails] = useState([]);
+    // How the grid splits the episodes into seasons (see utils/seasonSplit); null = still resolving
+    const [split, setSplit] = useState(null)
+    // Chosen on this page; the saved choice of the series otherwise
+    const [localChoice, setLocalChoice] = useState(null)
+    const savedCopies = useSelector(selectSavedCopies('tv', serial?.tmdbId))
+    const splitChoice = localChoice ?? ((isSaved ? serial?.seasonSplit : savedCopies[0]?.seasonSplit) || SPLIT_AUTO)
     const [isLoading, setIsLoading] = useState(true)
 
     // Always-current serial ref for stable callbacks (no re-creation).
@@ -104,9 +113,11 @@ function TVPage({ isSaved = false }) {
 
     useEffect(() => {
         setIsLoading(true)
+        setSplit(null)
+        setLocalChoice(null)
 
         const loadTmdb = (tmdbId, savedFields = {}) => {
-            tmdbGet(`/tv/${tmdbId}`, { language: tmdbLanguage, append_to_response: "credits" })
+            tmdbGet(`/tv/${tmdbId}`, { language: tmdbLanguage, append_to_response: "credits,episode_groups" })
                 .then((data) => {
                     // The status follows the episodes marked here, so the server must know how many are out
                     if (isSaved) reportAired(userId, [{ tmdbId: data.id, seasons: getAiredSeasons(slimTv(data)) }]).catch(console.warn)
@@ -157,7 +168,9 @@ function TVPage({ isSaved = false }) {
                         dateAdded: saved.dateAdded,
                         updatedAt: saved.updatedAt,
                         customType: saved.customType,
-                        seasons: saved.seasons
+                        seasons: saved.seasons,
+                        seasonSplit: saved.seasonSplit,
+                        splitSeasons: saved.splitSeasons,
                     })
                 })
                 .catch((err) => {
@@ -169,6 +182,33 @@ function TVPage({ isSaved = false }) {
             loadTmdb(id)
         }
     }, [id, isSaved, tmdbLanguage])
+
+    useEffect(() => {
+        const data = serialRef.current
+        if (isLoading || !data) return
+        let cancelled = false
+        const episodes = Object.values(seasonDetails).flatMap((season) => Object.values(season))
+        // serial.seasons holds the saved seasons on a copy's page, so TMDB's list is rebuilt from the loaded ones
+        const seasons = Object.entries(seasonDetails)
+            .map(([number, season]) => ({ season_number: Number(number), episode_count: Object.keys(season).length }))
+        resolveSplit({ get: tmdbGet, data: { ...data, id: data.tmdbId, seasons }, choice: splitChoice, language: tmdbLanguage, episodes, needAuto: true })
+            .then((result) => { if (!cancelled) setSplit(result) })
+            .catch((err) => {
+                console.warn(err)
+                if (!cancelled) setSplit({ sections: null, isSeasons: true })
+            })
+        return () => { cancelled = true }
+    }, [isLoading, seasonDetails, splitChoice, tmdbLanguage])
+
+    const handleSplitChange = (choice) => {
+        setLocalChoice(choice)
+        if (!isSaved && !savedCopies.length) return
+        instance.patch(`/tv/split/${serial.tmdbId}`, { seasonSplit: choice }).catch((err) => {
+            console.warn(err)
+            alertError(err)
+            setLocalChoice(null)
+        })
+    }
 
     // Choosing "Watched" marks episodes on the server
     const reloadEpisodes = async () => {
@@ -269,7 +309,8 @@ function TVPage({ isSaved = false }) {
 
     const [ratingDialogOpen, setRatingDialogOpen] = useState(false)
     const [ratingMode, setRatingMode] = useState("season")
-    const [ratingTarget, setRatingTarget] = useState({ season: null, episode: null })
+    // section for a season, [season, episode] in TMDB numbers for an episode
+    const [ratingTarget, setRatingTarget] = useState({ section: null, ref: null })
     const [ratingInitial, setRatingInitial] = useState({})
     const [ratingIsNew, setRatingIsNew] = useState(false)
 
@@ -286,43 +327,76 @@ function TVPage({ isSaved = false }) {
         return map
     }, [serial?.seasons])
 
-    // Per-season offset (first episode -> first column), computed once.
-    const seasonOffsets = useMemo(() => {
-        const offsets = {}
-        Object.keys(seasonDetails).forEach(sNum => {
-            const nums = Object.keys(seasonDetails[sNum] || {}).map(Number).sort((a, b) => a - b)
-            offsets[sNum] = nums.length ? nums[0] - 1 : 0
+    // Grid rows. cells: [season, episode] in TMDB numbers per column, null = no such episode.
+    const sections = useMemo(() => {
+        if (split?.sections) {
+            return split.sections.map((s) => ({
+                number: s.number,
+                name: s.name,
+                isSplit: true,
+                cells: s.episodes.map((e) => [e.season_number, e.episode_number]),
+            }))
+        }
+        return Object.keys(seasonDetails).map(Number).sort((a, b) => a - b).map((season) => {
+            const nums = Object.keys(seasonDetails[season]).map(Number).sort((a, b) => a - b)
+            // Numbering may start above 1 (e.g. first episode 65): the first episode still goes in the first column
+            const length = nums.length ? nums[nums.length - 1] - nums[0] + 1 : 0
+            return {
+                number: season,
+                name: `Season ${season}`,
+                isSplit: false,
+                cells: Array.from({ length }, (_, i) => (seasonDetails[season][nums[0] + i] ? [season, nums[0] + i] : null)),
+            }
         })
-        return offsets
-    }, [seasonDetails])
+    }, [split, seasonDetails])
+    const maxEpisodes = useMemo(() => Math.max(...sections.map((s) => s.cells.length), 0), [sections])
 
-    const openSeasonDialog = (sNum) => {
-        const s = findMongoSeason(sNum)
+    // What the page shows for an episode; without an alternative split these are its TMDB numbers
+    const getEpisodeLabel = ([season, episode]) => {
+        const section = split?.sections && sections.find((s) => s.cells.some(([a, b]) => a === season && b === episode))
+        if (!section) return `S${season} · E${episode}`
+        return `S${section.number} · E${section.cells.findIndex(([a, b]) => a === season && b === episode) + 1}`
+    }
+
+    // Saved rating of a grid row. A season of an alternative split keeps it apart from TMDB's seasons.
+    const findSavedSeason = (section) => (section.isSplit
+        ? serial?.splitSeasons?.find((s) => s.split === split.key && s.number === section.number)
+        : findMongoSeason(section.number))
+
+    const applySaved = (res) => {
+        const { seasons, splitSeasons } = res.data.results
+        setSerial(prev => ({ ...prev, seasons, splitSeasons }))
+    }
+
+    const openSeasonDialog = (section) => {
+        const s = findSavedSeason(section)
         setRatingMode("season")
-        setRatingTarget({ season: Number(sNum), episode: null })
+        setRatingTarget({ section, ref: null })
         // A season not in the DB yet: the dialog defaults the date to today.
-        setRatingIsNew(!s)
+        setRatingIsNew(!s && !section.cells.some((ref) => ref && mongoEpisodeMap[`${ref[0]}_${ref[1]}`]))
         setRatingInitial({ rating: s?.rating, comment: s?.comment, dateAdded: s?.dateAdded })
         setRatingDialogOpen(true)
     }
     const openEpisodeDialog = (sNum, eNum) => {
         const ep = findMongoEpisode(sNum, eNum)
         setRatingMode("episode")
-        setRatingTarget({ season: Number(sNum), episode: Number(eNum) })
+        setRatingTarget({ section: null, ref: [Number(sNum), Number(eNum)] })
         setRatingIsNew(!ep)
         setRatingInitial({ rating: ep?.rating, comment: ep?.comment, dateAdded: ep?.dateAdded, watchedCount: ep?.watchedCount, skipped: ep?.skipped })
         setRatingDialogOpen(true)
     }
     const handleSaveRating = (values) => {
-        const { season, episode } = ratingTarget
-        const url = ratingMode === "episode"
-            ? `/tv/${serial._id}/season/${season}/episode/${episode}`
-            : `/tv/${serial._id}/season/${season}`
+        const { section, ref } = ratingTarget
+        const base = `/tv/${serial._id}`
+        const request = ratingMode === "episode"
+            ? instance.patch(`${base}/season/${ref[0]}/episode/${ref[1]}`, values)
+            : section.isSplit
+            ? instance.patch(`${base}/split-season`, { ...values, split: split.key, number: section.number })
+            : instance.patch(`${base}/season/${section.number}`, values)
 
-        instance
-            .patch(url, values)
+        request
             .then((res) => {
-                setSerial(prev => ({ ...prev, seasons: res.data.results.seasons }))
+                applySaved(res)
                 setRatingDialogOpen(false)
             })
             .catch((err) => {
@@ -331,46 +405,45 @@ function TVPage({ isSaved = false }) {
             })
     }
 
-    const getSeasonWatchedCount = (sNum) => {
-        const total = Object.keys(seasonDetails[sNum] || {}).length
-        const seasonDoc = findMongoSeason(sNum)
-        const watched = seasonDoc?.episodes?.filter(e => (e.watchedCount ?? 0) > 0).length ?? 0
-        const skipped = seasonDoc?.episodes?.filter(e => e.skipped).length ?? 0
-        return { watched, skipped, total }
+    const getSeasonWatchedCount = (section) => {
+        const refs = section.cells.filter(Boolean)
+        const saved = refs.map(([s, e]) => mongoEpisodeMap[`${s}_${e}`]).filter(Boolean)
+        const watched = saved.filter(e => (e.watchedCount ?? 0) > 0).length
+        const skipped = saved.filter(e => e.skipped).length
+        return { watched, skipped, total: refs.length }
     }
 
     // Bulk action: instead of a plain confirm, open a dialog to pick the watch date (default today). State: {
-    // season, epNums, remaining } or null.
+    // section, remaining } or null.
     const [markDialog, setMarkDialog] = useState(null)
-    const handleMarkSeasonWatched = (sNum) => {
-        const epNums = Object.keys(seasonDetails[sNum] || {}).map(Number)
-        const { watched, skipped, total } = getSeasonWatchedCount(sNum)
+    const handleMarkSeasonWatched = (section) => {
+        const { watched, skipped, total } = getSeasonWatchedCount(section)
         const remaining = Math.max(0, total - watched - skipped)
         // The backend only touches unwatched episodes; nothing to do if there are none.
         if (!remaining) return
 
-        setMarkDialog({ season: sNum, epNums, remaining })
+        setMarkDialog({ section, remaining })
     }
 
-    const handleConfirmMarkSeason = (dateAdded) => {
-        const { season, epNums } = markDialog
+    const handleConfirmMarkSeason = async (dateAdded) => {
+        const { section } = markDialog
         setMarkDialog(null)
-        instance
-            .patch(`/tv/${serial._id}/season/${season}/watched`, { episodes: epNums, dateAdded })
-            .then((res) => {
-                setSerial(prev => ({ ...prev, seasons: res.data.results.seasons }))
-            })
-            .catch((err) => {
-                console.warn(err)
-                alertError(err)
-            })
+        try {
+            // One by one: these requests change the same document
+            for (const [season, episodes] of groupBySeason(section.cells.filter(Boolean))) {
+                applySaved(await instance.patch(`/tv/${serial._id}/season/${season}/watched`, { episodes, dateAdded }))
+            }
+        } catch (err) {
+            console.warn(err)
+            alertError(err)
+        }
     }
 
     const handleDeleteEpisode = (sNum, eNum) => {
         instance
             .delete(`/tv/${serial._id}/season/${sNum}/episode/${eNum}`)
             .then((res) => {
-                setSerial(prev => ({ ...prev, seasons: res.data.results.seasons }))
+                applySaved(res)
             })
             .catch((err) => {
                 console.warn(err)
@@ -378,11 +451,14 @@ function TVPage({ isSaved = false }) {
             })
     }
 
-    const handleDeleteSeason = (sNum) => {
-        instance
-            .delete(`/tv/${serial._id}/season/${sNum}`)
+    const handleDeleteSeason = (section) => {
+        const episodes = section.cells.filter(Boolean).map(([season, episode]) => ({ season, episode }))
+        const request = section.isSplit
+            ? instance.delete(`/tv/${serial._id}/split-season`, { data: { split: split.key, number: section.number, episodes } })
+            : instance.delete(`/tv/${serial._id}/season/${section.number}`)
+        request
             .then((res) => {
-                setSerial(prev => ({ ...prev, seasons: res.data.results.seasons }))
+                applySaved(res)
             })
             .catch((err) => {
                 console.warn(err)
@@ -403,7 +479,7 @@ function TVPage({ isSaved = false }) {
                 dateAdded: skip ? null : toDateOnlyISO(new Date()),
             })
             .then((res) => {
-                setSerial(prev => ({ ...prev, seasons: res.data.results.seasons }))
+                applySaved(res)
             })
             .catch((err) => {
                 console.warn(err)
@@ -436,7 +512,7 @@ function TVPage({ isSaved = false }) {
                     comment: ep?.comment ?? ""
                 })
                 .then((res) => {
-                    setSerial(prev => ({ ...prev, seasons: res.data.results.seasons }))
+                    applySaved(res)
                 })
                 .catch((err) => {
                     console.warn(err)
@@ -462,8 +538,8 @@ function TVPage({ isSaved = false }) {
         return theme.palette.text.white;
     };
 
-    const getSeasonCell = (sNum) => {
-        const season = findMongoSeason(sNum);
+    const getSeasonCell = (section) => {
+        const season = findSavedSeason(section);
         const rating = season?.rating ? season.rating : null; // 0-100
         if (rating == null) {
             return { bg: theme.palette.rating.cell, text: theme.palette.rating.cellText, content: "-" };
@@ -525,18 +601,19 @@ function TVPage({ isSaved = false }) {
         return { bg: getRatingColor(rating), text: getTextColor(rating), kind: "rating", content: rating.toFixed(1), active: true };
     };
 
-    // Season offset: if numbering doesn't start at 1 (e.g. first episode 65), shift so the first episode
-    // lands in the first column.
-    const getSeasonOffset = (sNum) => seasonOffsets[sNum] ?? 0;
-
-    const getEpisodeTooltip = (sNum, eNum) => {
+    const getEpisodeTooltip = ([sNum, eNum], section, index) => {
         const ep = seasonDetails[sNum]?.[eNum];
         if (!ep) return "";
         return (
             <Box sx={{ p: 0.5 }}>
                 <Typography variant="caption" sx={{ display: "block", fontWeight: "bold" }}>
-                    Episode {ep.episode_number}
+                    Episode {section.isSplit ? index + 1 : ep.episode_number}
                 </Typography>
+                {section.isSplit && (
+                    <Typography variant="caption" sx={{ display: "block" }}>
+                        TMDB: S{sNum} · E{eNum}
+                    </Typography>
+                )}
                 <Typography variant="caption" sx={{ display: "block" }}>
                     Votes: {ep.vote_count ?? 0}
                 </Typography>
@@ -546,22 +623,6 @@ function TVPage({ isSaved = false }) {
             </Box>
         );
     };
-
-    const seasonNumbers = useMemo(
-        () => Object.keys(seasonDetails).sort((a, b) => a - b),
-        [seasonDetails]
-    );
-    const maxEpisodes = useMemo(
-        () => Math.max(
-            ...seasonNumbers.map(sNum => {
-                const nums = Object.keys(seasonDetails[sNum] || {}).map(Number).sort((a, b) => a - b);
-                if (nums.length === 0) return 0;
-                return nums[nums.length - 1] - (nums[0] - 1);
-            }),
-            0
-        ),
-        [seasonNumbers, seasonDetails]
-    );
 
     // Legend Component.
     // The legend mirrors how the grid is actually colored: own ratings + custom system -> user levels with
@@ -608,7 +669,7 @@ function TVPage({ isSaved = false }) {
     };
 
     // Episode grid. Memoized so menu/dialog state changes don't repaint hundreds of cells; recomputed only
-    // when seasonDetails / serial.seasons / isSaved change.
+    // when the sections, saved seasons or isSaved change.
     const heatmapGrid = useMemo(() => (
         <Box sx={{ minWidth: "fit-content", display: "flex", flexDirection: "column", gap: 1 }}>
             {/* Column Headers (Episodes) */}
@@ -656,30 +717,34 @@ function TVPage({ isSaved = false }) {
             </Box>
 
             {/* Rows (Seasons) */}
-            {seasonNumbers.map((sNum) => {
-                const seasonCell = getSeasonCell(sNum);
+            {sections.map((section) => {
+                const seasonCell = getSeasonCell(section);
                 return (
-                    <Box key={sNum} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    <Box key={section.number} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                        <Tooltip title={section.isSplit ? section.name : ''} arrow placement="top">
+                        <Box component="span" sx={{ display: "inline-flex" }}>
                         <EpisodeCart
-                            unique_key={sNum}
+                            unique_key={section.number}
                             backgroundColor={getRatingColor()}
                             textColor={theme.palette.text.main}
                             isHoverActive={isSaved}
-                            onClick={isSaved ? () => openSeasonDialog(sNum) : undefined}
+                            onClick={isSaved ? () => openSeasonDialog(section) : undefined}
                         >
-                            S{sNum}
+                            S{section.number}
                         </EpisodeCart>
+                        </Box>
+                        </Tooltip>
                         {isSaved && (() => {
-                            const wc = getSeasonWatchedCount(sNum);
+                            const wc = getSeasonWatchedCount(section);
                             return (
                                 <DropdownMenu
                                     width={180}
                                     items={[
-                                        { key: 'all', label: 'Mark all as watched', onClick: () => handleMarkSeasonWatched(sNum) },
+                                        { key: 'all', label: 'Mark all as watched', onClick: () => handleMarkSeasonWatched(section) },
                                     ]}
                                     renderTrigger={({ onClick }) => (
                                         <EpisodeCart
-                                            unique_key={`${sNum}_watched`}
+                                            unique_key={`${section.number}_watched`}
                                             width={60}
                                             backgroundColor={theme.palette.rating.cell}
                                             textColor={theme.palette.rating.cellText}
@@ -695,19 +760,21 @@ function TVPage({ isSaved = false }) {
                         })()}
                         {isSaved && (
                             <EpisodeCart
-                                unique_key={`${sNum}_season`}
+                                unique_key={`${section.number}_season`}
                                 width={80}
                                 backgroundColor={seasonCell.bg}
                                 textColor={seasonCell.text}
                                 isHoverActive={true}
-                                onClick={() => openSeasonDialog(sNum)}
+                                onClick={() => openSeasonDialog(section)}
                             >
                                 {seasonCell.content}
                             </EpisodeCart>
                         )}
                         <Box sx={{ display: "flex", gap: 1, ml: 2 }}>
                             {Array.from({ length: maxEpisodes }, (_, i) => {
-                                const eNum = i + 1 + getSeasonOffset(sNum);
+                                const ref = section.cells[i];
+                                // A column without an episode: any key that matches nothing
+                                const [sNum, eNum] = ref || [`none${section.number}`, i];
                                 const cell = getEpisodeCellState(sNum, eNum);
 
                                 if (isSaved) {
@@ -742,7 +809,7 @@ function TVPage({ isSaved = false }) {
 
                                 if (!isSaved && cell.active) {
                                     return (
-                                        <Tooltip key={`${sNum}_${eNum}`} title={getEpisodeTooltip(sNum, eNum)} arrow>
+                                        <Tooltip key={`${sNum}_${eNum}`} title={getEpisodeTooltip(ref, section, i)} arrow>
                                             <Box component="span" sx={{ display: "inline-flex" }}>
                                                 {episodeCart}
                                             </Box>
@@ -761,7 +828,7 @@ function TVPage({ isSaved = false }) {
         // it the grid kept old colors after a theme change (white cells in dark).
         // theme is stable (useMemo on mode in App.js), so memoization holds.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    ), [seasonDetails, serial?.seasons, isSaved, maxEpisodes, seasonNumbers, mongoEpisodeMap, seasonOffsets, ratingSystem, theme]);
+    ), [seasonDetails, serial?.seasons, serial?.splitSeasons, isSaved, maxEpisodes, sections, mongoEpisodeMap, ratingSystem, theme]);
 
     if (isLoading) {
         return (
@@ -950,7 +1017,7 @@ function TVPage({ isSaved = false }) {
                                 ⭐ {serial.vote_average?.toFixed(1)}
                             </Typography>
                             <Typography variant="body2" sx={{ opacity: 0.8 }}>
-                                {formatDateOnly(serial.first_air_date)} • {serial.number_of_seasons} Seasons • {serial.number_of_episodes} Episodes
+                                {formatDateOnly(serial.first_air_date)} • {split?.sections && split.isSeasons ? split.sections.length : serial.number_of_seasons} Seasons • {serial.number_of_episodes} Episodes
                             </Typography>
                         </Box>
 
@@ -993,9 +1060,15 @@ function TVPage({ isSaved = false }) {
                 {/* Legend sits outside the scroll container: inside it, it would scroll away with the episodes instead of staying centered under the title. */}
                 <Legend />
 
-                <Box sx={{ overflowX: "auto", pb: 2, px: 1, ...scrollbarSx }}>
-                    {heatmapGrid}
-                </Box>
+                <SeasonSplitMenu serial={serial} split={split} choice={splitChoice} onChange={handleSplitChange} />
+
+                {split ? (
+                    <Box sx={{ overflowX: "auto", pb: 2, px: 1, ...scrollbarSx }}>
+                        {heatmapGrid}
+                    </Box>
+                ) : (
+                    <CenteredState minHeight={200} loading />
+                )}
             </Box>
 
             {/* Top Cast Section */}
@@ -1050,22 +1123,22 @@ function TVPage({ isSaved = false }) {
                 open={ratingDialogOpen}
                 mode={ratingMode}
                 title={ratingMode === "episode"
-                    ? `S${ratingTarget.season} · E${ratingTarget.episode}`
-                    : `Season ${ratingTarget.season}`}
+                    ? (ratingTarget.ref ? getEpisodeLabel(ratingTarget.ref) : '')
+                    : (ratingTarget.section?.name || '')}
                 initial={ratingInitial}
                 isNew={ratingIsNew}
                 onClose={() => setRatingDialogOpen(false)}
                 onSave={handleSaveRating}
                 onDelete={() => {
-                    if (ratingMode === "episode") handleDeleteEpisode(ratingTarget.season, ratingTarget.episode)
-                    else handleDeleteSeason(ratingTarget.season)
+                    if (ratingMode === "episode") handleDeleteEpisode(...ratingTarget.ref)
+                    else handleDeleteSeason(ratingTarget.section)
                     setRatingDialogOpen(false)
                 }}
             />
 
             <MarkWatchedDialog
                 open={Boolean(markDialog)}
-                title={markDialog ? `Season ${markDialog.season}` : ''}
+                title={markDialog ? markDialog.section.name : ''}
                 description={markDialog
                     ? `Mark ${markDialog.remaining} remaining ${markDialog.remaining === 1 ? 'episode' : 'episodes'} as watched. Choose the date they were watched.`
                     : ''}

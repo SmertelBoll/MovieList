@@ -16,7 +16,9 @@ export const addTv = async (req, res) => {
       return res.status(400).json({ title: "Status error", message: "no item selected" });
     }
 
+    const copy = await TvModel.findOne({ user: userId, tmdbId, seasonSplit: { $nin: [null, ""] } }, { seasonSplit: 1 }).lean();
     const item = await new TvModel({
+      seasonSplit: copy?.seasonSplit,
       tmdbId,
       tmdbTitle,
       language,
@@ -163,6 +165,79 @@ export const markTvWatched = async (req, res) => {
   } catch (error) {
     console.log(error);
     res.status(500).json({ title: "Update error", message: "failed to mark the series watched" });
+  }
+};
+
+const cleanSplitKey = (value) => (typeof value === "string" && /^[a-z0-9]{0,40}$/i.test(value) ? value : null);
+
+// How the series is split into seasons, for all its copies.
+export const setSeasonSplit = async (req, res) => {
+  try {
+    const tmdbId = Number(req.params.tmdbId);
+    const seasonSplit = cleanSplitKey(req.body?.seasonSplit);
+    if (!Number.isInteger(tmdbId) || seasonSplit === null) {
+      return res.status(400).json({ title: "Update error", message: "unknown season split" });
+    }
+
+    await TvModel.updateMany({ user: req.userId, tmdbId }, { $set: { seasonSplit } }, { timestamps: false });
+    res.json({ success: true });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ title: "Update error", message: "failed to change the season split" });
+  }
+};
+
+export const updateSplitSeason = async (req, res) => {
+  try {
+    const { rating, comment, dateAdded } = req.body;
+    const split = cleanSplitKey(req.body.split);
+    const number = Number(req.body.number);
+    if (!split || !Number.isInteger(number)) {
+      return res.status(400).json({ title: "Update error", message: "unknown season" });
+    }
+
+    const tv = await TvModel.findOne({ _id: req.params.mongoId, user: req.userId });
+    if (!tv) {
+      return res.status(404).json({ title: "Update error", message: "tv not found" });
+    }
+
+    tv.splitSeasons = tv.splitSeasons.filter((s) => !(s.split === split && s.number === number));
+    tv.splitSeasons.push({ split, number, rating, comment, dateAdded });
+    await tv.save();
+
+    res.json({ success: true, results: tv });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ title: "Update error", message: "failed to update season" });
+  }
+};
+
+// Like deleteTvSeason: the season's rating together with its episodes ([{ season, episode }], TMDB numbers).
+export const deleteSplitSeason = async (req, res) => {
+  try {
+    const split = cleanSplitKey(req.body?.split);
+    const number = Number(req.body?.number);
+    if (!split || !Number.isInteger(number) || !Array.isArray(req.body.episodes)) {
+      return res.status(400).json({ title: "Delete error", message: "unknown season" });
+    }
+
+    const tv = await TvModel.findOne({ _id: req.params.mongoId, user: req.userId });
+    if (!tv) {
+      return res.status(404).json({ title: "Delete error", message: "tv not found" });
+    }
+
+    const removed = new Set(req.body.episodes.map((e) => `${e?.season}-${e?.episode}`));
+    for (const season of tv.seasons) {
+      season.episodes = season.episodes.filter((e) => !removed.has(`${season.season}-${e.episode}`));
+    }
+    tv.splitSeasons = tv.splitSeasons.filter((s) => !(s.split === split && s.number === number));
+    await tv.save();
+    await refreshTvStatus(req.userId, tv.tmdbId);
+
+    res.json({ success: true, results: tv });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ title: "Delete error", message: "failed to delete season" });
   }
 };
 

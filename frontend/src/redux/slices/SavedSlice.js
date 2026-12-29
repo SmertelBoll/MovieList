@@ -3,7 +3,7 @@ import axios from "../../axios";
 
 // Saved-items index: copies of each title (usually one, several = repeat viewings) each with its own status. Full copy
 // data is fetched by mongoId when needed.
-// byKey: { "movie:<tmdbId>": [{ mongoId, status, tags, dateAdded, rating }], "tv:<tmdbId>": [...] }
+// byKey: { "movie:<tmdbId>": [{ mongoId, status, tags, dateAdded, rating }], "tv:<tmdbId>": [{ ..., seasonSplit }] }
 
 export const savedKey = (mediaType, tmdbId) => `${mediaType}:${tmdbId}`;
 

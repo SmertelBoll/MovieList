@@ -1,6 +1,6 @@
 import instance from '../axios'
 import { STATUSES } from './status'
-import { getAiredSeasons, hasAiredCounts, slimTv } from './airedEpisodes'
+import { getAiredSeasons, hasAiredCounts, loadTvMeta } from './airedEpisodes'
 import { cacheGet, cacheSet, isFresh } from './tmdbCache'
 import { tmdbFetch } from './tmdbApi'
 
@@ -33,7 +33,7 @@ export async function syncAired(userId, savedIndex, tmdbLanguage) {
                 const cached = cacheGet('tv', tmdbLanguage, id)
                 let meta = cached?.d
                 if (!isFresh('tv', cached) || !hasAiredCounts(meta)) {
-                    meta = slimTv(await tmdbFetch(`/tv/${id}`, { language: tmdbLanguage }))
+                    meta = await loadTvMeta(tmdbFetch, id, tmdbLanguage, savedIndex[`tv:${id}`]?.[0]?.seasonSplit)
                     cacheSet('tv', tmdbLanguage, id, meta)
                 }
                 items.push({ tmdbId: id, seasons: getAiredSeasons(meta) })

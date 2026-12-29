@@ -28,6 +28,7 @@ export const getUpdates = async (req, res) => {
         tmdbId: 1,
         customType: 1,
         updatedAt: 1,
+        seasonSplit: 1,
         "seasons.season": 1,
         "seasons.episodes.episode": 1,
         "seasons.episodes.dateAdded": 1,
@@ -66,6 +67,7 @@ export const getUpdates = async (req, res) => {
         tvByTmdbId.set(tv.tmdbId, entry);
       }
       entry.copies += 1;
+      entry.seasonSplit = entry.seasonSplit || tv.seasonSplit || "";
       // Episodes can be edited only when exactly one copy is saved.
       entry.mongoId = entry.copies === 1 ? String(tv._id) : null;
       // No tags = empty string (the client treats it as "no tag").
@@ -97,6 +99,7 @@ export const getUpdates = async (req, res) => {
       tmdbId: entry.tmdbId,
       copies: entry.copies,
       mongoId: entry.mongoId,
+      seasonSplit: entry.seasonSplit,
       customTypes: [...entry.customTypes],
       lastWatched: entry.lastWatched || null,
       updatedAt: entry.updatedAt || null,

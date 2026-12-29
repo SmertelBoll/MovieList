@@ -29,6 +29,18 @@ const SeasonSchema = new mongoose.Schema(
     }
 );
 
+// Rating of a season that exists only in an alternative split (TMDB keeps it inside a bigger season).
+const SplitSeasonSchema = new mongoose.Schema(
+    {
+        split: { type: String, required: true },
+        number: { type: Number, required: true },
+        rating: { type: Number },
+        comment: { type: String },
+        dateAdded: { type: Date },
+    },
+    { _id: false }
+);
+
 const TvSchema = new mongoose.Schema(
     {
         tmdbId: { type: Number, required: true },
@@ -46,6 +58,11 @@ const TvSchema = new mongoose.Schema(
 
         // Nested seasons (not created automatically when adding).
         seasons: { type: [SeasonSchema], default: [] },
+
+        // How the client splits the series into seasons: "" = automatic, "tmdb", or a TMDB episode group id. Display only:
+        // seasons above always use TMDB numbers. Same in all copies.
+        seasonSplit: { type: String, default: "" },
+        splitSeasons: { type: [SplitSeasonSchema], default: [] },
 
         // Tags: the field is still named customType but holds an array of strings.
         customType: { type: [String], default: [] },
