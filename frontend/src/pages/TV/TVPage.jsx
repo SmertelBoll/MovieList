@@ -35,7 +35,7 @@ import UndoSnackbar from '../../components/UndoSnackbar'
 import CenteredState from '../../components/CenteredState'
 import SegmentedSwitch from '../../components/SegmentedSwitch'
 import { selectSavedCopies } from '../../redux/slices/SavedSlice'
-import { SPLIT_ARCS, SPLIT_SEASONS, groupBySeason, isArcsChoice, resolveSplit } from '../../utils/seasonSplit'
+import { SPLIT_ARCS, SPLIT_SEASONS, episodeKey, groupBySeason, isArcsChoice, resolveSplit } from '../../utils/seasonSplit'
 
 
 // Memoized episode cell: re-renders only when its own primitive props change, so saving one episode doesn't touch
@@ -356,6 +356,12 @@ function TVPage({ isSaved = false }) {
     }, [split, seasonDetails])
     // Counted here: TMDB's own total sometimes includes specials
     const episodeCount = sections.reduce((sum, s) => sum + s.cells.filter(Boolean).length, 0)
+    // Hint on a row label: the arc of a season when arcs and seasons are the same, otherwise the row's own name
+    const getSectionHint = (section) => {
+        const first = section.cells.find(Boolean)
+        const arcName = first && split?.arcNames?.[episodeKey(...first)]
+        return arcName || (section.isSplit ? section.name : '')
+    }
     const maxEpisodes = useMemo(() => Math.max(...sections.map((s) => s.cells.length), 0), [sections])
 
     // What the page shows for an episode; without an alternative split these are its TMDB numbers
@@ -748,7 +754,7 @@ function TVPage({ isSaved = false }) {
                 const seasonCell = getSeasonCell(section);
                 return (
                     <Box key={section.number} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                        <HoldTooltip title={section.isSplit ? section.name : ''}>
+                        <HoldTooltip title={getSectionHint(section)}>
                         <EpisodeCart
                             unique_key={section.number}
                             backgroundColor={getRatingColor()}

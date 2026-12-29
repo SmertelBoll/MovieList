@@ -153,9 +153,16 @@ const isSameSplit = (sections, seasons, episodes) => {
     return partition(sections.map((s) => s.episodes)) === partition(seasonLists)
 }
 
+// "S1", "Season 2": says nothing the season's own label doesn't
+const isPlainNumber = (name) => /^(s|season)?\s*\d+$/i.test(name)
+const nameByEpisode = (sections) => Object.fromEntries(sections
+    .filter((s) => !isPlainNumber(s.name))
+    .flatMap((s) => s.episodes.map((e) => [episodeKey(e.season_number, e.episode_number), s.name])))
+
 // data: /tv/:id with episode_groups appended. sections = null: TMDB's own seasons. key identifies the split in saved
 // season ratings; it doesn't name the group, so ratings survive a switch to an equivalent one.
 // needCounts: also find how many seasons and arcs there are (arcCount 0 = no arcs to offer, or they are the same as the seasons).
+// arcNames: "season-episode" -> arc, only when arcs and seasons are the same, to name the seasons.
 export async function resolveSplit({ get, data, choice, language, episodes = null, needCounts = false }) {
     const wantsArcs = isArcsChoice(data, choice)
     const arcCandidates = wantsArcs || needCounts ? getArcCandidates(data) : []
@@ -164,11 +171,13 @@ export async function resolveSplit({ get, data, choice, language, episodes = nul
 
     const seasons = seasonCandidates.length ? await pickAuto(get, data, seasonCandidates, all) : null
     const foundArcs = arcCandidates.length ? await pickArcs(get, arcCandidates, all) : null
-    const arcs = foundArcs && !isSameSplit(foundArcs.sections, seasons?.sections, all) ? foundArcs : null
+    const isSame = Boolean(foundArcs) && isSameSplit(foundArcs.sections, seasons?.sections, all)
+    const arcs = isSame ? null : foundArcs
 
     const counts = {
         seasonCount: seasons ? seasons.sections.length : regularSeasons(data).length,
         arcCount: arcs ? arcs.sections.length : 0,
+        arcNames: isSame ? nameByEpisode(foundArcs.sections) : {},
     }
     if (wantsArcs && arcs) return { ...counts, key: SPLIT_ARCS, isArcs: true, sections: arcs.sections }
     return { ...counts, key: seasons ? 'auto' : null, isArcs: false, sections: seasons ? seasons.sections : null }
