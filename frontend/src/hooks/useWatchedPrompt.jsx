@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import MarkWatchedDialog from '../components/MarkWatchedDialog/MarkWatchedDialog'
 import { alertError } from '../alerts'
 import { loadAiredEpisodes } from '../utils/airedEpisodes'
@@ -8,6 +8,9 @@ import { fetchSavedDoc } from '../utils/savedItems'
 // ask({ tmdbId, title, mongoIds }) -> { seasons, dateAdded } for PATCH /tv/:id/watched, or null if declined.
 function useWatchedPrompt() {
     const [prompt, setPrompt] = useState(null)
+    // Every card of a list has this dialog: it isn't built until first needed
+    const isUsed = useRef(false)
+    if (prompt) isUsed.current = true
 
     const ask = useCallback(async ({ tmdbId, title, mongoIds = [] }) => {
         try {
@@ -39,7 +42,7 @@ function useWatchedPrompt() {
         setPrompt(null)
     }
 
-    const dialog = (
+    const dialog = isUsed.current && (
         <MarkWatchedDialog
             open={Boolean(prompt)}
             title={prompt?.title || ''}

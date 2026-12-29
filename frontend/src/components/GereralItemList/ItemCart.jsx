@@ -1,4 +1,4 @@
-import { Box, Card, CardContent, CardMedia, Rating, Typography } from '@mui/material'
+import { Box, Card, CardContent, Rating, Typography } from '@mui/material'
 import { useSelector } from 'react-redux'
 import StretchedLink from '../StretchedLink'
 import { getItemHref } from '../../utils/itemLinks'
@@ -10,6 +10,9 @@ import { formatDateOnly } from '../../utils/dates';
 import { tmdbImageOrDefault } from '../../utils/tmdbImage'
 import { liftHoverSx } from '../../theme/hoverSx'
 
+
+// One shared array: a new one each time would re-render every card on any store change
+const NO_LEVELS = []
 
 function ItemCart({
     item,
@@ -26,10 +29,12 @@ function ItemCart({
     isDate = false,
     isRating = false,
     isVoteCount = false,
+    // Rating stars; phones show only the number
+    isStars = true,
     isCopy = false
 }) {
     const isAuth = useSelector(selectIsAuth);
-    const ratingSystem = useSelector((state) => state.auth.data?.ratingSystem || []);
+    const ratingSystem = useSelector((state) => state.auth.data?.ratingSystem || NO_LEVELS);
 
     // mongo: level name (if matched) or rating/100; tmdb: x/10
     const mongoRatingText = item.rating == null ? '-' : formatRatingLabel(item.rating, ratingSystem);
@@ -69,10 +74,15 @@ function ItemCart({
 
 
             {
-                isImage && <CardMedia
+                // The fixed ratio keeps the place before the poster loads; loading goes before src, or Safari and Firefox
+                // start the download at once
+                isImage && <Box
                     component="img"
-                    alt={item.title}
-                    image={tmdbImageOrDefault(item.poster_path, 'w342')}
+                    alt={mediaType === "movie" ? item.title : item.name}
+                    loading="lazy"
+                    decoding="async"
+                    src={tmdbImageOrDefault(item.poster_path, 'w342')}
+                    sx={{ display: "block", width: "100%", aspectRatio: "2 / 3", objectFit: "cover" }}
                 />
             }
 
@@ -121,7 +131,7 @@ function ItemCart({
                 </Typography>}
 
                 {isRating && <Box display="flex" alignItems="center" mt={1}>
-                    <Rating
+                    {isStars && <Rating
                         name="item-rating"
                         value={
                             {
@@ -134,8 +144,7 @@ function ItemCart({
                         precision={0.5}
                         readOnly
                         size="small"
-                        sx={{ display: { xs: "none", sm: "inline-flex" } }}
-                    />
+                    />}
                     <Box sx={{
                         width: "100%",
                         display: 'flex',

@@ -10,6 +10,9 @@ import { getItemHref } from '../../utils/itemLinks'
 import { tmdbImageOrDefault } from '../../utils/tmdbImage'
 
 
+// One shared array: a new one each time would re-render every card on any store change
+const NO_LEVELS = []
+
 // Same columns in every row so date and rating line up: poster | title + subtitle | date | rating. Room on
 // the right for the button.
 const COLUMNS = { xs: '36px minmax(0, 1fr)', md: '36px minmax(0, 1fr) 100px 96px' }
@@ -32,7 +35,7 @@ function ItemRow({
     isCopy = false,
 }) {
     const isAuth = useSelector(selectIsAuth)
-    const ratingSystem = useSelector((state) => state.auth.data?.ratingSystem || [])
+    const ratingSystem = useSelector((state) => state.auth.data?.ratingSystem || NO_LEVELS)
 
     const href = getItemHref(item, dbType)
     const tmdbId = item.tmdbId ?? item.id
@@ -90,8 +93,9 @@ function ItemRow({
             <Box
                 component="img"
                 alt={title}
-                src={tmdbImageOrDefault(item.poster_path, 'w185')}
                 loading="lazy"
+                decoding="async"
+                src={tmdbImageOrDefault(item.poster_path, 'w185')}
                 sx={{ width: 36, height: 54, objectFit: 'cover', borderRadius: 0.5, display: 'block' }}
             />
 

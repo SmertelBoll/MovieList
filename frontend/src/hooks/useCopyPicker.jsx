@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Box, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
 import { useSelector } from 'react-redux'
 import MainButton from '../components/Buttons/MainButton'
@@ -6,11 +6,16 @@ import { formatDateOnly } from '../utils/dates'
 import { getStatusLabel } from '../utils/status'
 import { formatRatingLabel } from '../utils/ratingSystem'
 
+const NO_LEVELS = []
+
 // A title saved several times (repeat viewings): picks one entry. Returns [pick, dialog]:
 // pick({ copies, title, subtitle }) -> Promise<copy | null>.
 function useCopyPicker() {
-    const ratingSystem = useSelector((state) => state.auth.data?.ratingSystem || [])
+    const ratingSystem = useSelector((state) => state.auth.data?.ratingSystem || NO_LEVELS)
     const [config, setConfig] = useState(null)
+    // Every card of a list has this dialog: it isn't built until first needed
+    const isUsed = useRef(false)
+    if (config) isUsed.current = true
 
     const pick = useCallback((options = {}) => {
         const copies = options.copies || []
@@ -23,7 +28,7 @@ function useCopyPicker() {
         setConfig(null)
     }
 
-    const dialog = (
+    const dialog = isUsed.current && (
         <Dialog
             open={Boolean(config)}
             onClose={() => settle(null)}

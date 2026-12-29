@@ -1,5 +1,5 @@
-import { Box, CircularProgress, debounce, Grid2, Tooltip, Typography } from '@mui/material'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Box, CircularProgress, debounce, Grid2, Tooltip, Typography, useMediaQuery } from '@mui/material'
+import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { setViewMode, setCustomTypes } from '../../redux/slices/ConfigSlice'
 import { getTmdbLanguage } from '../../utils/languages'
@@ -18,6 +18,7 @@ import { savedKey } from '../../redux/slices/SavedSlice';
 import ItemSaveDialog from '../ItemSaveDialog/ItemSaveDialog';
 import Sort from '../Sorting/Sort';
 import { fetchSavedDoc } from '../../utils/savedItems';
+import useInfiniteScroll from '../../hooks/useInfiniteScroll';
 
 
 const CATEGORIES_SORT_BY = {
@@ -65,6 +66,42 @@ const CATEGORIES_SORT_BY = {
 }
 
 const LIMIT_ITEMS = 12;
+// TMDB answers with an error past this page, even when total_pages is bigger
+const TMDB_MAX_PAGE = 500;
+
+// credit_id: a person can have several jobs in one movie
+const itemKey = (item) => item._id || item.credit_id || `${item.media_type}:${item.id}`
+
+// Lists shift between requests, so a page can repeat items of the previous ones
+const appendNew = (prev, next) => {
+    const keys = new Set(prev.map(itemKey))
+    return [...prev, ...next.filter((item) => !keys.has(itemKey(item)) && keys.add(itemKey(item)))]
+}
+
+const CARD_SIZE = { xs: 6, sm: 6, md: 4, lg: 3, xl: 2, xxxl: 1 }
+
+// Memoized: loading more renders only the new items, not the whole list
+const ListCell = memo(function ListCell({ item, isRow, isStars, isJob, dbType, onAddItem, onEditItem, onDeleteItem }) {
+    const isSavedList = dbType === "mongo"
+    const props = {
+        item,
+        onAddItem,
+        onEditItem,
+        onDeleteItem,
+        dbType,
+        mediaType: item.media_type || "movie",
+        isJob,
+        isDate: true,
+        isRating: true,
+        isVoteCount: !isSavedList,
+        isDescription: dbType === "tmdb",
+        isComment: isSavedList,
+        isCopy: isSavedList,
+    }
+    return isRow
+        ? <ItemRow {...props} />
+        : <Grid2 size={CARD_SIZE}><ItemCart {...props} isStars={isStars} isImage isTitle /></Grid2>
+})
 
 function GeneralItemList({
     dbType,
@@ -114,7 +151,7 @@ function GeneralItemList({
     const [isLoadedItems, setIsLoadedItems] = useState(true);
     const [items, setItems] = useState([])
     const [displayedItems, setDisplayedItems] = useState(0)
-    // page counts "Give more" clicks; the server page is tracked apart because a request returns more than one
+    // page counts the steps shown; the server page is tracked apart because a request returns more than one
     // display step (20-40 from TMDB, 24 from mongo).
     const [page, setPage] = useState(0)
     const loadedPage = useRef(0)
@@ -123,6 +160,8 @@ function GeneralItemList({
     // requestId as of the last reset; the list loads only once the state has caught up with it
     const [listVersion, setListVersion] = useState(0)
     const [totalPages, setTotalPages] = useState(1)
+    // Loading more failed: wait for a click instead of asking again and again
+    const [isLoadFailed, setIsLoadFailed] = useState(false)
 
     const [isOpenDialogAdd, setIsOpenDialogAdd] = useState(false);
     const [isOpenDialogEdit, setIsOpenDialogEdit] = useState(false);
@@ -209,6 +248,7 @@ function GeneralItemList({
         setItems([])
         setDisplayedItems(0)
         setTotalPages(1)
+        setIsLoadFailed(false)
         setPage(1)
         loadedPage.current = 0
         // tmdbLanguage resets the list too: titles and descriptions must be refetched.
@@ -229,17 +269,36 @@ function GeneralItemList({
             return
         }
 
+        const showMore = (addItems) => {
+            const update = () => {
+                addItems?.()
+                setDisplayedItems(prev => prev + LIMIT_ITEMS)
+                setIsLoadedItems(true)
+            }
+            // A transition draws the new cards in small portions, so scrolling doesn't freeze meanwhile. The first
+            // ones are awaited: show them at once.
+            if (page === 1) update()
+            else startTransition(update)
+        }
+
         // Show from the buffer while it has a full step, or its remainder once the server has nothing more.
         const buffered = items.length - displayedItems
         if (page !== 1 && buffered > 0 && (buffered >= LIMIT_ITEMS || loadedPage.current >= totalPages)) {
-            setDisplayedItems(prev => prev + LIMIT_ITEMS)
-            setIsLoadedItems(true)
+            showMore()
             return
         }
 
         const serverPage = loadedPage.current + 1
         const request = requestId.current
         const isStale = () => request !== requestId.current
+        // What is already on the page stays
+        const handleError = (err) => {
+            if (isStale()) return
+            setIsLoadFailed(true)
+            setIsLoadedItems(true)
+            console.warn(err)
+            alertError(err)
+        }
 
         if (dbType === "tmdb") {
             const endpoint = `/${searchValue.trim() === "" ? "discover" : "search"}`
@@ -272,18 +331,12 @@ function GeneralItemList({
                     combinedResults = sortItems(combinedResults, nameSortBy, sortDirection);
 
                     loadedPage.current = serverPage
-                    setItems(prev => [...prev, ...combinedResults])
-                    setTotalPages(Math.max(...responses.map(r => r.totalPages || 1)))
-                    setDisplayedItems(prev => prev + LIMIT_ITEMS)
-                    setIsLoadedItems(true);
+                    showMore(() => {
+                        setItems(prev => appendNew(prev, combinedResults))
+                        setTotalPages(Math.min(TMDB_MAX_PAGE, Math.max(...responses.map(r => r.totalPages || 1))))
+                    })
                 })
-                .catch((err) => {
-                    if (isStale()) return
-                    setItems([]);
-                    setIsLoadedItems(true);
-                    console.warn(err);
-                    alertError(err);
-                });
+                .catch(handleError);
         }
         else if (dbType === "mongo") {
             let params = {
@@ -324,18 +377,12 @@ function GeneralItemList({
 
                     if (isStale()) return
                     loadedPage.current = serverPage
-                    setItems(prev => [...prev, ...resultsWithTmdb]);
-                    setTotalPages(res.data.pagination.totalPages)
-                    setDisplayedItems(prev => prev + LIMIT_ITEMS)
-                    setIsLoadedItems(true);
+                    showMore(() => {
+                        setItems(prev => appendNew(prev, resultsWithTmdb))
+                        setTotalPages(res.data.pagination.totalPages)
+                    })
                 })
-                .catch((err) => {
-                    if (isStale()) return
-                    setItems([]);
-                    setIsLoadedItems(true);
-                    console.warn(err);
-                    alertError(err);
-                });
+                .catch(handleError);
         }
     }, [page, listVersion, preperedData]);
 
@@ -359,14 +406,15 @@ function GeneralItemList({
 
 
     // -- DIALOG FUNCTIONS -- //
-    const handleDialogAddItem = (item) => {
+    // Stable functions: they go to the memoized cards
+    const handleDialogAddItem = useCallback((item) => {
         setSelectedItem(item);
         setIsOpenDialogAdd(true);
-    };
+    }, []);
 
     // copy = the copy chosen via the button on tmdb list pages: load its data (rating, comment...) by
     // mongoId. Without copy the card already is a copy.
-    const handleDialogEditItem = async (item, copy = null) => {
+    const handleDialogEditItem = useCallback(async (item, copy = null) => {
         if (!copy) {
             setSelectedItem(item);
             setIsOpenDialogEdit(true);
@@ -380,17 +428,17 @@ function GeneralItemList({
             console.warn(err);
             alertError(err);
         }
-    };
+    }, []);
     const handleCloseDialog = () => {
         setIsOpenDialogAdd(false);
         setIsOpenDialogEdit(false);
         setIsDeleteItem(false)
     };
     // delete a movie or tv (copy comes from the saved index when the card isn't a copy itself)
-    const handleDeleteItem = (item, copy = null) => {
+    const handleDeleteItem = useCallback((item, copy = null) => {
         setSelectedItem(copy ? { ...item, _id: copy.mongoId } : item)
         setIsDeleteItem(true);
-    };
+    }, []);
 
 
     const shownItems = useMemo(() => {
@@ -405,47 +453,38 @@ function GeneralItemList({
             .filter((item) => !allowed || allowed.includes(item.status))
     }, [items, isSavedList, savedIndex, statusesKey])
 
-    // Memoized so typing in Search doesn't re-render the whole grid.
-    const itemProps = (item) => ({
-        item,
-        onAddItem: handleDialogAddItem,
-        onEditItem: handleDialogEditItem,
-        onDeleteItem: handleDeleteItem,
-        dbType,
-        mediaType: item.media_type || "movie",
-        isJob: pageType === "crew",
-        isDate: true,
-        isRating: true,
-        isVoteCount: !isSavedList,
-        isDescription: dbType === "tmdb",
-        isComment: dbType === "mongo",
-        isCopy: isSavedList,
-    });
+    const isStars = useMediaQuery((theme) => theme.breakpoints.up("sm"), { noSsr: true })
 
-    const renderedItemGrid = React.useMemo(() => viewMode === "list" ? (
-        <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-            {shownItems.slice(0, displayedItems).map((item, i) => (
-                <ItemRow key={item?._id || item?.id || i} {...itemProps(item)} />
-            ))}
-        </Box>
-    ) : (
-        <Grid2 container spacing={2} justifyContent="center">
-            {shownItems.slice(0, displayedItems).map((item, i) => (
-                <Grid2 item size={{ xs: 6, sm: 6, md: 4, lg: 3, xl: 2, xxxl: 1 }} key={item?._id || item?.id || i}>
-                    <ItemCart {...itemProps(item)} isImage isTitle />
-                </Grid2>
-            ))}
-        </Grid2>
-    ), [
-        shownItems,
-        displayedItems,
-        dbType,
-        pageType,
-        viewMode
-    ]);
+    // Memoized so typing in Search doesn't re-render the whole grid.
+    const renderedItemGrid = useMemo(() => {
+        const isRow = viewMode === "list"
+        const cells = shownItems.slice(0, displayedItems).map((item) => (
+            <ListCell
+                key={itemKey(item)}
+                item={item}
+                isRow={isRow}
+                isStars={isStars}
+                isJob={pageType === "crew"}
+                dbType={dbType}
+                onAddItem={handleDialogAddItem}
+                onEditItem={handleDialogEditItem}
+                onDeleteItem={handleDeleteItem}
+            />
+        ))
+        return isRow
+            ? <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>{cells}</Box>
+            : <Grid2 container spacing={2} justifyContent="center">{cells}</Grid2>
+    }, [shownItems, displayedItems, dbType, pageType, viewMode, isStars, handleDialogAddItem, handleDialogEditItem, handleDeleteItem]);
+
+    const hasMore = items.length > 0 && (totalPages > loadedPage.current || displayedItems < items.length);
+    const loadMore = () => {
+        setIsLoadFailed(false)
+        setPage(prev => prev + 1)
+    }
+    const endRef = useInfiniteScroll({ enabled: hasMore && isLoadedItems && !isLoadFailed, step: page, onLoadMore: loadMore });
 
     const isEmpty = (isPreperedData && preperedData.length === 0)
-        || (!isPreperedData && items.length === 0 && isLoadedItems && page > 0 && searchValue.trim() === "");
+        || (!isPreperedData && items.length === 0 && isLoadedItems && !isLoadFailed && page > 0 && searchValue.trim() === "");
 
     return (
         <Box bgcolor="bg.second" sx={{ borderRadius: 2, p: { xs: 1, sm: 2 }, display: "flex", flexDirection: "column", gap: 3 }}>
@@ -522,7 +561,7 @@ function GeneralItemList({
 
                     {items.length > 0 && renderedItemGrid}
 
-                    {items.length === 0 && isLoadedItems && page > 0 &&
+                    {items.length === 0 && isLoadedItems && !isLoadFailed && page > 0 &&
                         <Typography variant="body1" color="text.secondary" textAlign="center" sx={{ py: 4 }}>
                             No items to display
                         </Typography>
@@ -539,16 +578,14 @@ function GeneralItemList({
                         sortItems={(items) => sortItems(items, nameSortBy, sortDirection)}
                     />
 
-                    {/* Bottom of the list: spinner or "Give more". Not rendered when empty, otherwise its gap/margin would make the bottom look too big. */}
-                    {!isLoadedItems
-                        ? <Box width="100%" textAlign="center">
-                            <CircularProgress sx={{ color: "text.main" }} />
+                    {/* End of the list: coming close to it loads more. Its height doesn't change, so nothing jumps. */}
+                    {(hasMore || !isLoadedItems || isLoadFailed) &&
+                        <Box ref={endRef} sx={{ height: 40, display: "flex", justifyContent: "center", alignItems: "center" }}>
+                            {isLoadFailed
+                                ? <MainButton onClick={loadMore}>Try again</MainButton>
+                                : !isLoadedItems && <CircularProgress sx={{ color: "text.main" }} />}
                         </Box>
-                        : (totalPages > loadedPage.current || displayedItems < items.length) && items.length > 0
-                            ? <Box display="flex" justifyContent="center" >
-                                <MainButton onClick={() => setPage(prev => prev + 1)}>Give more</MainButton>
-                            </Box>
-                            : null}
+                    }
                 </>
             }
 

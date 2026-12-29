@@ -75,7 +75,8 @@ function DropdownMenu({
         <Box>
             {renderTrigger({ onClick: handleOpen, open })}
 
-            <Menu
+            {/* anchorEl stays until the closing animation ends. Long lists have a menu in every card, so closed ones aren't built. */}
+            {(open || anchorEl) && <Menu
                 anchorEl={anchorEl}
                 open={open}
                 onClose={handleClose}
@@ -184,7 +185,7 @@ function DropdownMenu({
                         </Box>
                     )}
                 </Box>
-            </Menu>
+            </Menu>}
         </Box>
     );
 }
