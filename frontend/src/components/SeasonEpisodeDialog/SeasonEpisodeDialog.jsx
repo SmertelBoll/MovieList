@@ -9,7 +9,7 @@ import useInputBox from '../_customMUI/useInputBox'
 
 function SeasonEpisodeDialog({
     open,
-    mode = "season", // "season" | "episode"
+    mode = "season", // "season" | "episode" | "rating" (a season's rating alone, nothing to delete)
     title = "",
     initial = {},
     // New record (not in the DB yet): default the date to today. For an existing one an empty date means it
@@ -54,6 +54,9 @@ function SeasonEpisodeDialog({
         setWatchedCount(value < 0 ? 0 : value);
     };
 
+    // The comment and date are hidden but still saved as they were: the server replaces all fields
+    const isRatingOnly = mode === "rating";
+
     const handleSubmit = () => {
         onSave({
             rating: mode === "episode" && skipped ? null : rating,
@@ -64,14 +67,13 @@ function SeasonEpisodeDialog({
     };
 
     return (
-        <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+        <Dialog open={open} onClose={onClose} fullWidth maxWidth={isRatingOnly ? "xs" : "sm"}>
             <DialogContent
                 sx={{
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 2,
-                    minHeight: 450,
-                    maxHeight: 450,
+                    ...(!isRatingOnly && { minHeight: 450, maxHeight: 450 }),
                     overflow: 'visible',
                     backgroundColor: theme.palette.bg.second,
                     p: 2
@@ -92,7 +94,7 @@ function SeasonEpisodeDialog({
 
                 <RatingInput value={rating} onChange={setRating} sx={skippedSx} />
 
-                <Box sx={{ display: 'flex', gap: 2, justifyContent: mode === "episode" ? 'space-between' : 'flex-end', width: '100%', ...skippedSx }}>
+                {!isRatingOnly && <Box sx={{ display: 'flex', gap: 2, justifyContent: mode === "episode" ? 'space-between' : 'flex-end', width: '100%', ...skippedSx }}>
                     {mode === "episode" && (
                         <InputBoxRegular
                             label="Times watched"
@@ -103,19 +105,19 @@ function SeasonEpisodeDialog({
                         />
                     )}
                     <DateField value={selectedDate} onChange={(newDate) => setSelectedDate(newDate)} />
-                </Box>
+                </Box>}
 
-                <InputBox
+                {!isRatingOnly && <InputBox
                     label="Enter text..."
                     fullWidth
                     multiline
                     rows={6}
                     value={text}
                     onChange={(e) => setText(e.target.value)}
-                />
+                />}
 
                 <DialogActions sx={{ p: 0 }}>
-                    {!isNew && onDelete && (
+                    {!isNew && !isRatingOnly && onDelete && (
                         <MainButton
                             onClick={() => alertConfirm(
                                 mode === "episode"

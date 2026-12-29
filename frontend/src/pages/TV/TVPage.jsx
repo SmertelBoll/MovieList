@@ -381,9 +381,10 @@ function TVPage({ isSaved = false }) {
         setSerial(prev => ({ ...prev, seasons, splitSeasons }))
     }
 
-    const openSeasonDialog = (section) => {
+    // mode: "season" = everything, "rating" = the rating alone
+    const openSeasonDialog = (section, mode = "season") => {
         const s = findSavedSeason(section)
-        setRatingMode("season")
+        setRatingMode(mode)
         setRatingTarget({ section, ref: null })
         // A season not in the DB yet: the dialog defaults the date to today.
         setRatingIsNew(!s && !section.cells.some((ref) => ref && mongoEpisodeMap[`${ref[0]}_${ref[1]}`]))
@@ -796,7 +797,7 @@ function TVPage({ isSaved = false }) {
                                 backgroundColor={seasonCell.bg}
                                 textColor={seasonCell.text}
                                 isHoverActive={true}
-                                onClick={() => openSeasonDialog(section)}
+                                onClick={() => openSeasonDialog(section, "rating")}
                             >
                                 {seasonCell.content}
                             </EpisodeCart>
