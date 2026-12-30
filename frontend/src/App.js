@@ -134,7 +134,10 @@ function App() {
   const barColor = theme.palette.bg.second;
   useEffect(() => {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', barColor);
-  }, [barColor]);
+    // The bottom bar of the installed app takes its color from the manifest only
+    document.querySelector('link[rel="manifest"]')
+      ?.setAttribute('href', `${process.env.PUBLIC_URL}/${mode === 'dark' ? 'manifest-dark' : 'manifest'}.json`);
+  }, [barColor, mode]);
 
   return (
     <ThemeProvider theme={theme}>

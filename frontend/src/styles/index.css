@@ -10,6 +10,8 @@
 
   background-color: #e6e4da;
   color: #0c1618;
+  /* Horizontal swipes belong to the menu, not to the browser's back/forward */
+  overscroll-behavior-x: none;
 }
 
 body {

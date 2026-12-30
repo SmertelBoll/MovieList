@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { Box, Drawer, Button, Avatar, Typography } from "@mui/material";
+import { Box, SwipeableDrawer, Button, Avatar, Typography } from "@mui/material";
 import { Link } from "react-router-dom";
 import { useSelector } from "react-redux";
 
 import { selectIsAuth } from "../../redux/slices/AuthSlice";
+import useSwipeLeft from "../../hooks/useSwipeLeft";
 import MainButton from "../Buttons/MainButton";
 import SecondaryButton from "../Buttons/SecondaryButton";
 
@@ -26,6 +27,8 @@ const BurgerMenu = ({ sx, onClickLogout, disabled = false }) => {
     setOpen(false);
   };
 
+  useSwipeLeft(handleDrawerOpen, !disabled && !open);
+
   return (
     <Box sx={{ display: "flex", ...sx }}>
       <Button
@@ -42,10 +45,13 @@ const BurgerMenu = ({ sx, onClickLogout, disabled = false }) => {
       >
         <MenuIcon fontSize="large" />
       </Button>
-      <Drawer
+      <SwipeableDrawer
         anchor="right"
         open={open}
+        onOpen={handleDrawerOpen}
         onClose={handleDrawerClose}
+        // Opening is handled by useSwipeLeft, the drawer itself only follows the finger when closing
+        disableSwipeToOpen
         sx={{
           "& .MuiDrawer-paper": {
             boxSizing: "border-box",
@@ -129,7 +135,7 @@ const BurgerMenu = ({ sx, onClickLogout, disabled = false }) => {
         <MainButton fullWidth onClick={handleDrawerClose}>
           Close
         </MainButton>
-      </Drawer>
+      </SwipeableDrawer>
     </Box>
   );
 };
