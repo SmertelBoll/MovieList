@@ -130,6 +130,12 @@ function App() {
 
   const theme = React.useMemo(() => getTheme(mode), [mode]);
 
+  // Phone system bars match the header and the bottom nav
+  const barColor = theme.palette.bg.second;
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', barColor);
+  }, [barColor]);
+
   return (
     <ThemeProvider theme={theme}>
       <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
