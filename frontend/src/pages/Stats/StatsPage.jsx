@@ -7,9 +7,12 @@ import { useSelector } from 'react-redux'
 import instance from '../../axios'
 import { alertError } from '../../alerts'
 import CenteredState from '../../components/CenteredState'
+import LoginRequired from '../../components/LoginRequired'
 import SegmentedSwitch from '../../components/SegmentedSwitch'
 import SecondaryButton from '../../components/Buttons/SecondaryButton'
 import DropdownMenu from '../../components/_customMUI/DropdownMenu'
+import useHistoryState from '../../hooks/useHistoryState'
+import usePageTitle from '../../hooks/usePageTitle'
 import { selectIsAuth } from '../../redux/slices/AuthSlice'
 import { parseDateOnly } from '../../utils/dates'
 import { getRatingLevels } from '../../utils/ratingSystem'
@@ -76,6 +79,7 @@ const Rows = ({ rows }) => (
 )
 
 function StatsPage() {
+    usePageTitle('Statistics')
     const isAuth = useSelector(selectIsAuth)
     const userId = useSelector((state) => state.auth.data?._id)
     const ratingSystem = useSelector((state) => state.auth.data?.ratingSystem)
@@ -86,9 +90,9 @@ function StatsPage() {
     const [hasFailed, setHasFailed] = useState(false)
     const [progress, setProgress] = useState(null)
 
-    const [period, setPeriod] = useState('years')
-    const [metric, setMetric] = useState('count')
-    const [year, setYear] = useState(() => Number(today.slice(0, 4)))
+    const [period, setPeriod] = useHistoryState('stats:period', 'years')
+    const [metric, setMetric] = useHistoryState('stats:metric', 'count')
+    const [year, setYear] = useHistoryState('stats:year', () => Number(today.slice(0, 4)))
     const [showBulk, setShowBulk] = useState(false)
     const [showTable, setShowTable] = useState(false)
 
@@ -153,7 +157,7 @@ function StatsPage() {
         }
     }, [data, typeTMDB, customTypes, today])
 
-    if (!isAuth) return <CenteredState>Please log in to see your statistics</CenteredState>
+    if (!isAuth) return <LoginRequired>Log in to see your statistics</LoginRequired>
     if (!stats) return hasFailed ? <CenteredState>Statistics are unavailable</CenteredState> : <CenteredState minHeight={400} loading />
 
     const { totals, undated, bulk, bulkDays, comparison, forecast, years } = stats

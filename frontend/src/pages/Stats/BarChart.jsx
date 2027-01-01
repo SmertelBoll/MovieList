@@ -1,4 +1,5 @@
-import { Box, Tooltip, Typography } from '@mui/material'
+import { Box, Typography } from '@mui/material'
+import TapTooltip from '../../components/TapTooltip'
 
 const PLOT_HEIGHT = 180
 
@@ -15,9 +16,8 @@ function BarChart({ columns, format, onSelect, selectHint }) {
                 const visible = column.segments.filter(({ value }) => value > 0)
                 const summary = visible.map(({ label, value }) => `${label} ${format(value)}`).join(', ') || 'Nothing'
                 return (
-                    <Tooltip
+                    <TapTooltip
                         key={column.key}
-                        enterTouchDelay={0}
                         title={(
                             <Box>
                                 <Typography variant="caption" component="div">{column.title}</Typography>
@@ -38,7 +38,8 @@ function BarChart({ columns, format, onSelect, selectHint }) {
                             role={onSelect ? undefined : 'img'}
                             tabIndex={0}
                             aria-label={`${column.title}: ${summary}`}
-                            onClick={onSelect ? () => onSelect(column.key) : undefined}
+                            // onClick={undefined} would also switch off the tap of TapTooltip
+                            {...(onSelect && { onClick: () => onSelect(column.key) })}
                             sx={{
                                 p: 0, border: 0, bgcolor: 'transparent', font: 'inherit', color: 'text.main',
                                 cursor: onSelect ? 'pointer' : 'default',
@@ -74,7 +75,7 @@ function BarChart({ columns, format, onSelect, selectHint }) {
                                 {column.label}
                             </Typography>
                         </Box>
-                    </Tooltip>
+                    </TapTooltip>
                 )
             })}
         </Box>

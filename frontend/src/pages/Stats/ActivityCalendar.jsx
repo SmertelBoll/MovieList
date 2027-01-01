@@ -1,5 +1,6 @@
-import { Box, Tooltip, Typography } from '@mui/material'
+import { Box, Typography } from '@mui/material'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import TapTooltip from '../../components/TapTooltip'
 import { formatDateOnly } from '../../utils/dates'
 import { dayFromNumber, dayNumber } from './buildStats'
 
@@ -7,7 +8,8 @@ import { dayFromNumber, dayNumber } from './buildStats'
 const LEVELS = { count: [2, 5, 10], hours: [60, 180, 300] }
 const HEAT = ['chart.heat1', 'chart.heat2', 'chart.heat3', 'chart.heat4']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const CELL = 'minmax(11px, 1fr)'
+// Bigger on phones, where a day is tapped with a finger
+const CELL = { xs: 'minmax(16px, 1fr)', sm: 'minmax(11px, 1fr)' }
 
 const Swatch = ({ color }) => <Box sx={{ width: 11, height: 11, borderRadius: '2px', bgcolor: color }} />
 
@@ -38,6 +40,12 @@ function ActivityCalendar({ year, days, bulkDays, metric, today, describe }) {
         el.scrollLeft = part * el.scrollWidth - el.clientWidth * 0.8
     }, [year, today])
 
+    const showDay = (event) => {
+        const day = event.target.dataset.day || null
+        setHovered(day)
+        return Boolean(day)
+    }
+
     const getColor = (day) => {
         const group = days.get(day)
         if (!group) return 'chart.empty'
@@ -52,20 +60,19 @@ function ActivityCalendar({ year, days, bulkDays, metric, today, describe }) {
 
     return (
         <Box>
-            <Tooltip
+            <TapTooltip
                 followCursor
-                enterTouchDelay={0}
+                onTap={showDay}
                 title={hovered ? `${formatDateOnly(hovered)}: ${describe(days.get(hovered), bulkDays.has(hovered))}` : ''}
             >
                 <Box
                     ref={scrollRef}
                     role="img"
                     aria-label={`${activeDays} days with something watched in ${year}`}
-                    onPointerOver={(event) => setHovered(event.target.dataset.day || null)}
-                    onPointerDown={(event) => setHovered(event.target.dataset.day || null)}
+                    onPointerOver={(event) => { if (event.pointerType === 'mouse') showDay(event) }}
                     sx={{ overflowX: 'auto', pb: 1 }}
                 >
-                    <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${weeks}, ${CELL})`, gap: '3px', maxWidth: 1100 }}>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: `repeat(${weeks}, ${CELL.xs})`, sm: `repeat(${weeks}, ${CELL.sm})` }, gap: '3px', maxWidth: 1100 }}>
                         {MONTHS.map((month, i) => (
                             <Typography
                                 key={month}
@@ -90,7 +97,7 @@ function ActivityCalendar({ year, days, bulkDays, metric, today, describe }) {
                         ))}
                     </Box>
                 </Box>
-            </Tooltip>
+            </TapTooltip>
 
             <Box sx={{ mt: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, color: 'text.second' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: '3px' }}>

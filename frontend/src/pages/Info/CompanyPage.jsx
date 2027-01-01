@@ -12,6 +12,7 @@ import {
 import { tmdbImage } from '../../utils/tmdbImage'
 import { tmdbGet } from '../../utils/tmdbApi'
 import CenteredState from '../../components/CenteredState'
+import usePageTitle from '../../hooks/usePageTitle'
 
 
 function CompanyPage() {
@@ -22,6 +23,7 @@ function CompanyPage() {
 
     const [company, setCompany] = useState(null)
     const [isLoading, setIsLoading] = useState(true)
+    usePageTitle(company?.name)
     const [totalItems, setTotalItems] = useState(null)
 
 

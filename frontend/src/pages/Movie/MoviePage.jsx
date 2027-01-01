@@ -23,6 +23,7 @@ import { IMAGE_DEFAULT, tmdbImage } from '../../utils/tmdbImage'
 import { tmdbGet } from '../../utils/tmdbApi'
 import { liftHoverSx } from '../../theme/hoverSx'
 import CenteredState from '../../components/CenteredState'
+import usePageTitle from '../../hooks/usePageTitle'
 
 
 // Section title: h5 (1.5rem) is too big on narrow screens
@@ -51,6 +52,7 @@ function MoviePage({ isSaved = false }) {
     const [overviewOverflows, setOverviewOverflows] = useState(false)
 
     const navigate = useNavigate()
+    usePageTitle(movie?.title)
 
     useEffect(() => {
         setIsLoading(true)
@@ -148,6 +150,9 @@ function MoviePage({ isSaved = false }) {
     useEffect(() => {
         setOverviewExpanded(false)
     }, [movie?.tmdbId])
+
+    const mainCrew = (movie?.credits?.crew || [])
+        .filter(({ job }) => ['Director', 'Producer', 'Writer', 'Screenplay'].includes(job))
 
     // The collection name suffix is localized, so clean it with the shared helper.
     const franchiseName = cleanCollectionName(collection?.name)
@@ -440,10 +445,10 @@ function MoviePage({ isSaved = false }) {
                             justifyContent: { xs: "center", sm: "flex-start" }
                         }}>
                             <Typography variant="h6" sx={{ fontWeight: "bold" }}>
-                                ⭐ {movie.vote_average?.toFixed(1)}
+                                ⭐ {movie.vote_average ? movie.vote_average.toFixed(1) : "—"}
                             </Typography>
                             <Typography variant="body2" sx={{ opacity: 0.8 }}>
-                                {formatDateOnly(movie.release_date)} • {movie.runtime} min
+                                {[formatDateOnly(movie.release_date), movie.runtime > 0 && `${movie.runtime} min`].filter(Boolean).join(" • ")}
                             </Typography>
                         </Box>
 
@@ -521,21 +526,19 @@ function MoviePage({ isSaved = false }) {
             )}
 
             {/* Crew Section */}
-            {movie.credits?.crew && movie.credits.crew.length > 0 && (
+            {mainCrew.length > 0 && (
                 <Box>
                     <Typography variant="sectionTitle" sx={sectionTitleSx}>
                         Crew
                     </Typography>
                     <Box sx={scrollStripSx}>
-                        {movie.credits.crew
-                            .filter(member => ['Director', 'Producer', 'Writer', 'Screenplay'].includes(member.job))
-                            .map((member) => (
-                                <ActorCart
-                                    key={member.id}
-                                    person={member}
-                                    role={member.job}
-                                />
-                            ))}
+                        {mainCrew.map((member) => (
+                            <ActorCart
+                                key={member.credit_id}
+                                person={member}
+                                role={member.job}
+                            />
+                        ))}
                     </Box>
                 </Box>
             )}

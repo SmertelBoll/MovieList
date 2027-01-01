@@ -11,6 +11,7 @@ import {
 } from './heroStyles'
 import { tmdbGet } from '../../utils/tmdbApi'
 import CenteredState from '../../components/CenteredState'
+import usePageTitle from '../../hooks/usePageTitle'
 
 
 function GenrePage() {
@@ -20,6 +21,7 @@ function GenrePage() {
 
     const [genre, setGenre] = useState(null)
     const [isLoading, setIsLoading] = useState(true)
+    usePageTitle(genre?.name)
     const [totalItems, setTotalItems] = useState(null)
 
 

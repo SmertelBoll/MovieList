@@ -3,6 +3,7 @@ import { useSelector } from 'react-redux'
 import { selectIsAuth } from '../../redux/slices/AuthSlice'
 import ItemStatusButton from '../ItemStatusButton'
 import StatusChip from '../StatusChip'
+import RepeatMark from '../RepeatMark'
 import StretchedLink from '../StretchedLink'
 import { formatRatingLabel } from '../../utils/ratingSystem'
 import { formatDateOnly } from '../../utils/dates'
@@ -125,7 +126,12 @@ function ItemRow({
                 </Typography>
             </Box>
 
-            {isCopy && <StatusChip status={item.status} sx={{ justifySelf: 'start', gridColumn: { xs: 2, md: 'auto' } }} />}
+            {isCopy && (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, justifySelf: 'start', gridColumn: { xs: 2, md: 'auto' } }}>
+                    <StatusChip status={item.status} />
+                    <RepeatMark mediaType={mediaType} tmdbId={tmdbId} mongoId={item._id} />
+                </Box>
+            )}
 
             <Typography variant="body2" sx={{ display: { xs: 'none', md: 'block' }, color: 'text.secondary' }}>
                 {isDate ? dateText : ''}

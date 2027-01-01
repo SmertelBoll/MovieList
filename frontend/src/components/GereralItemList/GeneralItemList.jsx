@@ -1,4 +1,4 @@
-import { Box, CircularProgress, debounce, Grid2, Tooltip, Typography, useMediaQuery } from '@mui/material'
+import { Box, CircularProgress, debounce, Grid2, Typography, useMediaQuery } from '@mui/material'
 import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { setViewMode, setCustomTypes } from '../../redux/slices/ConfigSlice'
@@ -9,7 +9,9 @@ import ItemRow from './ItemRow';
 import SegmentedSwitch from '../SegmentedSwitch';
 import GridViewIcon from '@mui/icons-material/GridView';
 import ViewListIcon from '@mui/icons-material/ViewList';
-import instance from '../../axios';
+import instance, { SAVED_CHANGED_EVENT } from '../../axios';
+import TapTooltip from '../TapTooltip';
+import { getHistoryValue, setHistoryValue } from '../../utils/historyStore';
 import { alertError } from '../../alerts';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import MainButton from '../Buttons/MainButton';
@@ -66,8 +68,13 @@ const CATEGORIES_SORT_BY = {
 }
 
 const LIMIT_ITEMS = 12;
+const SAVED_PAGE_SIZE = 24;
 // TMDB answers with an error past this page, even when total_pages is bigger
 const TMDB_MAX_PAGE = 500;
+
+// Tells whether a list kept for "Back" is out of date
+let savedChanges = 0
+window.addEventListener(SAVED_CHANGED_EVENT, () => { savedChanges += 1 })
 
 // credit_id: a person can have several jobs in one movie
 const itemKey = (item) => item._id || item.credit_id || `${item.media_type}:${item.id}`
@@ -148,18 +155,26 @@ function GeneralItemList({
     const [inputText, setInputText] = useState(initialFilter);
     const [searchValue, setSearchValue] = useState(initialFilter);
 
+    // On "Back" the list reopens as it was, with everything loaded so far; otherwise the scroll position has nowhere to
+    // return to.
+    const [snapshot] = useState(() => (
+        navigationType === 'POP' && !isPreperedData ? getHistoryValue(location.key, 'list') : null
+    ));
+
     const [isLoadedItems, setIsLoadedItems] = useState(true);
-    const [items, setItems] = useState([])
-    const [displayedItems, setDisplayedItems] = useState(0)
+    const [items, setItems] = useState(snapshot?.items || [])
+    const [displayedItems, setDisplayedItems] = useState(snapshot?.displayedItems || 0)
     // page counts the steps shown; the server page is tracked apart because a request returns more than one
     // display step (20-40 from TMDB, 24 from mongo).
-    const [page, setPage] = useState(0)
-    const loadedPage = useRef(0)
+    const [page, setPage] = useState(snapshot?.page || 0)
+    const loadedPage = useRef(snapshot?.loadedPage || 0)
+    // This step came with the snapshot and isn't loaded again
+    const restoredPage = useRef(snapshot?.page || 0)
     // Grows on every filter change: answers to earlier requests are dropped
     const requestId = useRef(0)
     // requestId as of the last reset; the list loads only once the state has caught up with it
     const [listVersion, setListVersion] = useState(0)
-    const [totalPages, setTotalPages] = useState(1)
+    const [totalPages, setTotalPages] = useState(snapshot?.totalPages || 1)
     // Loading more failed: wait for a click instead of asking again and again
     const [isLoadFailed, setIsLoadFailed] = useState(false)
 
@@ -211,6 +226,54 @@ function GeneralItemList({
         }
     }, [tmdbLanguage]);
 
+    // One page of My list. known: items already on the page, their TMDB data is reused.
+    const fetchSavedPage = async (serverPage, known = new Map()) => {
+        // TMDB search in the UI language finds titles saved under another name
+        const query = searchValue.trim()
+        let search = {}
+        if (query) {
+            const find = (type) => tmdbGet(`/search/${type}`, { language: tmdbLanguage, query })
+                .then((data) => (data.results || []).map((r) => r.id).join(",")).catch(() => "")
+            const [movieIds, tvIds] = await Promise.all([find("movie"), find("tv")])
+            search = { query, movieIds, tvIds }
+        }
+
+        const { data } = await instance.get("/items", {
+            params: {
+                page: serverPage,
+                sort_by: `${CATEGORIES_SORT_BY[dbType][nameSortBy]["keys"]["movie"]}.${sortDirection}`,
+                limit: SAVED_PAGE_SIZE,
+                type: typeTMDB.join(","),
+                ...(customTypesKey ? { customType: customTypesKey } : {}),
+                ...(statusesKey ? { status: statusesKey } : {}),
+                ...urlParams,
+                ...search,
+            }
+        })
+        const results = await Promise.all(data.results.map(async (item) => ({
+            ...(known.get(item._id) || await getItemsById(item)),
+            ...item,
+        })))
+        return { results, totalPages: data.pagination.totalPages }
+    }
+
+    // Entries changed since the snapshot (rated or deleted on their own page): reload them under the shown list
+    const refreshSnapshot = async () => {
+        const request = requestId.current
+        const known = new Map(snapshot.items.map((item) => [item._id, item]))
+        try {
+            const pages = await Promise.all(
+                Array.from({ length: snapshot.loadedPage }, (_, i) => fetchSavedPage(i + 1, known))
+            )
+            // Something more was loaded meanwhile: replacing the list would lose it
+            if (request !== requestId.current || loadedPage.current !== snapshot.loadedPage) return
+            setItems(pages.reduce((all, { results }) => appendNew(all, results), []))
+            setTotalPages(pages[pages.length - 1].totalPages)
+        } catch (err) {
+            console.warn(err)
+        }
+    }
+
 
     // -- USE EFFECTS -- //
     // Tags live in redux and are reset when leaving My list (TypeTMDBSelector), so restore them from the
@@ -241,7 +304,24 @@ function GeneralItemList({
         }
     }, [location.search, navigate]);
 
+    // Everything the list depends on; tmdbLanguage too: titles and descriptions must be refetched
+    const filterKey = JSON.stringify([searchValue, nameSortBy, sortDirection, typeTMDB, customTypesKey, statusesKey, tmdbLanguage])
+    const snapshotKey = useRef(snapshot?.filterKey ?? null)
+    // The restored tags reach redux a render later: loading without them would be wasted and drop the snapshot
+    const awaitedTags = useRef(isSavedList && Array.isArray(restored?.tags) ? restored.tags.join(",") : null)
+
     useEffect(() => {
+        if (awaitedTags.current !== null) {
+            if (customTypesKey !== awaitedTags.current) return
+            awaitedTags.current = null
+        }
+        if (filterKey === snapshotKey.current) {
+            if (isSavedList && snapshot.changes !== savedChanges) refreshSnapshot()
+            return
+        }
+        snapshotKey.current = null
+        restoredPage.current = 0
+
         requestId.current += 1
         setListVersion(requestId.current)
         setIsLoadedItems(false)
@@ -251,11 +331,19 @@ function GeneralItemList({
         setIsLoadFailed(false)
         setPage(1)
         loadedPage.current = 0
-        // tmdbLanguage resets the list too: titles and descriptions must be refetched.
-    }, [searchValue, nameSortBy, sortDirection, typeTMDB, customTypesKey, statusesKey, tmdbLanguage])
+    }, [filterKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Kept for "Back" when the page closes
+    const latest = useRef(null)
+    latest.current = { key: location.key, filterKey, items, displayedItems, page, totalPages }
+    useEffect(() => () => {
+        const { key, ...list } = latest.current
+        if (isPreperedData || !list.items.length) return
+        setHistoryValue(key, 'list', { ...list, loadedPage: loadedPage.current, changes: savedChanges })
+    }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
-        if (listVersion !== requestId.current) return
+        if (listVersion !== requestId.current || !page || page === restoredPage.current) return
         setIsLoadedItems(false);
 
         if (isPreperedData && page === 1) {
@@ -339,47 +427,13 @@ function GeneralItemList({
                 .catch(handleError);
         }
         else if (dbType === "mongo") {
-            let params = {
-                page: serverPage,
-                sort_by: `${CATEGORIES_SORT_BY[dbType][nameSortBy]["keys"]["movie"]}.${sortDirection}`,
-                limit: 24,
-                type: typeTMDB.join(","),
-                ...(customTypesKey ? { customType: customTypesKey } : {}),
-                ...(statusesKey ? { status: statusesKey } : {}),
-                ...urlParams
-            };
-
-            // TMDB search in the UI language finds titles saved under another name
-            const searchIds = async () => {
-                const query = searchValue.trim()
-                if (!query) return {}
-                const find = (type) => tmdbGet(`/search/${type}`, { language: tmdbLanguage, query })
-                    .then((data) => (data.results || []).map((r) => r.id).join(",")).catch(() => "")
-                const [movieIds, tvIds] = await Promise.all([find("movie"), find("tv")])
-                return { query, movieIds, tvIds }
-            }
-
-            searchIds()
-                .then((search) => instance.get("/items", { params: { ...params, ...search } }))
-                .then(async (res) => {
-                    let results = res.data.results;
-
-                    const resultsWithTmdb = await Promise.all(
-                        results.map(async (item) => {
-                            const tmdbData = await getItemsById(item);
-
-                            return {
-                                ...item,
-                                ...tmdbData
-                            };
-                        })
-                    );
-
+            fetchSavedPage(serverPage)
+                .then(({ results, totalPages }) => {
                     if (isStale()) return
                     loadedPage.current = serverPage
                     showMore(() => {
-                        setItems(prev => appendNew(prev, resultsWithTmdb))
-                        setTotalPages(res.data.pagination.totalPages)
+                        setItems(prev => appendNew(prev, results))
+                        setTotalPages(totalPages)
                     })
                 })
                 .catch(handleError);
@@ -531,7 +585,7 @@ function GeneralItemList({
                                     isSearching && "clear the search",
                                 ].filter(Boolean).join(" and ");
                                 return (
-                                    <Tooltip
+                                    <TapTooltip
                                         title={isSortDisabled ? `Sorting is not available for the current filters. ${disabledReason}.` : ""}
                                         arrow
                                         placement="top"
@@ -553,7 +607,7 @@ function GeneralItemList({
                                                 />
                                             </Box>
                                         </Box>
-                                    </Tooltip>
+                                    </TapTooltip>
                                 );
                             })()}
                         </Box>

@@ -5,6 +5,7 @@ import { getItemHref } from '../../utils/itemLinks'
 import { selectIsAuth } from '../../redux/slices/AuthSlice';
 import ItemStatusButton from '../ItemStatusButton';
 import StatusChip from '../StatusChip';
+import RepeatMark from '../RepeatMark';
 import { formatRatingLabel } from '../../utils/ratingSystem';
 import { formatDateOnly } from '../../utils/dates';
 import { tmdbImageOrDefault } from '../../utils/tmdbImage'
@@ -99,7 +100,10 @@ function ItemCart({
                     {mediaType === "movie" ? item.title : mediaType === "tv" ? item.name : "No title"}
                 </Typography>}
 
-                {isCopy && <StatusChip status={item.status} sx={{ mb: 1 }} />}
+                {isCopy && <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}>
+                    <StatusChip status={item.status} />
+                    <RepeatMark mediaType={mediaType} tmdbId={tmdbId} mongoId={item._id} />
+                </Box>}
 
                 {isJob && <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
                     {`Job: ${item.job}`}

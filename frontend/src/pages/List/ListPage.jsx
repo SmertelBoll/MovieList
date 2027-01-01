@@ -4,9 +4,10 @@ import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import { useMemo } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useSearchParams } from 'react-router-dom'
-import CenteredState from '../../components/CenteredState'
+import LoginRequired from '../../components/LoginRequired'
 import GeneralItemList from '../../components/GereralItemList/GeneralItemList'
 import { StatusDot } from '../../components/StatusMenu'
+import usePageTitle from '../../hooks/usePageTitle'
 import useStatusOrder from '../../hooks/useStatusOrder'
 import { selectIsAuth } from '../../redux/slices/AuthSlice'
 import { NO_TAG, setCustomTypes } from '../../redux/slices/ConfigSlice'
@@ -16,6 +17,7 @@ import FilterSelect from './FilterSelect'
 // Everything the user saved, filtered by status and/or tag. Statuses live in the URL, tags are shared with the filter in
 // the header.
 function ListPage() {
+    usePageTitle('My list')
     const dispatch = useDispatch()
     const isAuth = useSelector(selectIsAuth)
     const { typeTMDB, customTypes } = useSelector((state) => state.config)
@@ -56,7 +58,7 @@ function ListPage() {
     }, [savedIndex, typeTMDB, customTypes, statuses])
 
     if (!isAuth) {
-        return <CenteredState minHeight={300}>Please log in to see your list</CenteredState>
+        return <LoginRequired>Log in to see your list</LoginRequired>
     }
 
     const filters = (

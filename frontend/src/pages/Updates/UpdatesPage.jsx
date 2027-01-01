@@ -27,6 +27,9 @@ import {
 } from './buildRows'
 import { tmdbGet as tmdbRequest } from '../../utils/tmdbApi'
 import CenteredState from '../../components/CenteredState'
+import LoginRequired from '../../components/LoginRequired'
+import useHistoryState from '../../hooks/useHistoryState'
+import usePageTitle from '../../hooks/usePageTitle'
 import { enqueue, getPendingOps, readThrough, updateCached, SYNC_FAILED_EVENT } from '../../utils/sync'
 import { applyPendingToUpdates, episodeDeleteOp, episodeSetOp, seasonWatchedOp } from '../../utils/offlineOps'
 
@@ -66,6 +69,7 @@ const SORT_COMPARATORS = {
 }
 
 function UpdatesPage() {
+    usePageTitle('New releases')
     const dispatch = useDispatch()
     const isAuth = useSelector(selectIsAuth)
     const userId = useSelector((state) => state.auth.data?._id)
@@ -81,8 +85,8 @@ function UpdatesPage() {
 
     // switchView is what the switch shows (instant); view is the mode the data is loaded for, trailing by the animation
     // time so the reload doesn't stall the slide.
-    const [switchView, setSwitchView] = useState(VIEWS.ACTIVE)
-    const [view, setView] = useState(VIEWS.ACTIVE)
+    const [switchView, setSwitchView] = useHistoryState('updates:view', VIEWS.ACTIVE)
+    const [view, setView] = useState(switchView)
     useEffect(() => {
         const timer = setTimeout(() => setView(switchView), SLIDE_MS)
         return () => clearTimeout(timer)
@@ -90,8 +94,8 @@ function UpdatesPage() {
     const [isLoading, setIsLoading] = useState(true)
     const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
     const [rows, setRows] = useState([])
-    const [nameSortBy, setNameSortBy] = useState('Recently watched')
-    const [sortDirection, setSortDirection] = useState(SORT_OPTIONS['Recently watched'].order)
+    const [nameSortBy, setNameSortBy] = useHistoryState('updates:sort', 'Recently watched')
+    const [sortDirection, setSortDirection] = useHistoryState('updates:direction', SORT_OPTIONS['Recently watched'].order)
 
     const [movieDialog, setMovieDialog] = useState(null) // { mode, item }
     const [episodeDialog, setEpisodeDialog] = useState(null) // { row, ref, label, initial }
@@ -480,7 +484,7 @@ function UpdatesPage() {
 
     if (!isAuth) {
         return (
-            <CenteredState minHeight={300}>Please log in to see new releases</CenteredState>
+            <LoginRequired>Log in to see new releases</LoginRequired>
         )
     }
 

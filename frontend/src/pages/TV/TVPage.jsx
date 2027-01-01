@@ -31,6 +31,9 @@ import { getAiredSeasons, slimTv } from '../../utils/airedEpisodes'
 import { reportAired } from '../../utils/airedSync'
 import { liftHoverSx } from '../../theme/hoverSx'
 import HoldTooltip from '../../components/HoldTooltip'
+import TapTooltip from '../../components/TapTooltip'
+import useCloseOnScroll from '../../hooks/useCloseOnScroll'
+import usePageTitle from '../../hooks/usePageTitle'
 import UndoSnackbar from '../../components/UndoSnackbar'
 import CenteredState from '../../components/CenteredState'
 import SegmentedSwitch from '../../components/SegmentedSwitch'
@@ -73,9 +76,7 @@ const EpisodeCell = memo(function EpisodeCell({ sNum, eNum, bg, text, kind, cont
             </Box>
         )
         return (
-            <Tooltip title={tooltipTitle} arrow disableInteractive>
-                <Box component="span" sx={{ display: "inline-flex" }}>{cart}</Box>
-            </Tooltip>
+            <HoldTooltip title={tooltipTitle} placement="bottom" disableInteractive>{cart}</HoldTooltip>
         )
     }
 
@@ -113,6 +114,7 @@ function TVPage({ isSaved = false }) {
     const [dialogItem, setDialogItem] = useState(null)
 
     const navigate = useNavigate()
+    usePageTitle(serial?.name)
 
     useEffect(() => {
         setIsLoading(true)
@@ -555,6 +557,7 @@ function TVPage({ isSaved = false }) {
         }
     }, [])
     const closeEpisodeMenu = () => setEpisodeMenuAnchor(null)
+    useCloseOnScroll(Boolean(episodeMenuAnchor), closeEpisodeMenu)
 
 
     const getRatingColor = (rating) => {
@@ -739,6 +742,7 @@ function TVPage({ isSaved = false }) {
                 <Box sx={{ display: "flex", gap: 1, ml: 2 }}>
                     {Array.from({ length: maxEpisodes }, (_, i) => (
                         <EpisodeCart
+                            key={i}
                             unique_key={i}
                             backgroundColor={getRatingColor()}
                             textColor={theme.palette.text.main}
@@ -841,11 +845,11 @@ function TVPage({ isSaved = false }) {
 
                                 if (!isSaved && cell.active) {
                                     return (
-                                        <Tooltip key={`${sNum}_${eNum}`} title={getEpisodeTooltip(ref, section, i)} arrow>
+                                        <TapTooltip key={`${sNum}_${eNum}`} title={getEpisodeTooltip(ref, section, i)} arrow>
                                             <Box component="span" sx={{ display: "inline-flex" }}>
                                                 {episodeCart}
                                             </Box>
-                                        </Tooltip>
+                                        </TapTooltip>
                                     );
                                 }
 
@@ -1049,10 +1053,10 @@ function TVPage({ isSaved = false }) {
                         {/* Rating and Release Date */}
                         <Box sx={{ display: "flex", gap: { xs: 2, sm: 3 }, alignItems: "center", flexWrap: "wrap", width: "100%", justifyContent: { xs: "center", sm: "flex-start" } }}>
                             <Typography variant="h6" sx={{ fontWeight: "bold" }}>
-                                ⭐ {serial.vote_average?.toFixed(1)}
+                                ⭐ {serial.vote_average ? serial.vote_average.toFixed(1) : "—"}
                             </Typography>
                             <Typography variant="body2" sx={{ opacity: 0.8 }}>
-                                {formatDateOnly(serial.first_air_date)} • {split?.seasonCount || serial.number_of_seasons} Seasons • {episodeCount || serial.number_of_episodes} Episodes
+                                {serial.first_air_date && `${formatDateOnly(serial.first_air_date)} • `}{split?.seasonCount || serial.number_of_seasons} Seasons • {episodeCount || serial.number_of_episodes} Episodes
                             </Typography>
                         </Box>
 
@@ -1136,7 +1140,7 @@ function TVPage({ isSaved = false }) {
             )}
 
             {/* Top Crew Section */}
-            {serial.credits.crew && serial.credits.crew.length > 0 && (
+            {serial.credits?.crew?.length > 0 && (
                 <Box>
                     <Typography variant="sectionTitle" sx={{ mb: 2, color: "text.main" }}>
                         Top Crew
@@ -1145,7 +1149,7 @@ function TVPage({ isSaved = false }) {
                         {serial.credits.crew
                             .map((member) => (
                                 <ActorCart
-                                    key={member.id}
+                                    key={member.credit_id}
                                     person={member}
                                     role={member.job}
                                 />

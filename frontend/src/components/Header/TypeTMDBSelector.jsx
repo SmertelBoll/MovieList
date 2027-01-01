@@ -84,7 +84,6 @@ function TypeTMDBSelector() {
     return (
         <DropdownMenu
             width={160}
-            closeOnScroll
             items={items}
             renderTrigger={({ onClick }) => (
                 <IconButton

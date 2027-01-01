@@ -1,7 +1,8 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Box, Menu, MenuItem, Typography, Divider, InputAdornment } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import useInputBox from './useInputBox'
+import useCloseOnScroll from '../../hooks/useCloseOnScroll'
 
 // Generic dropdown. items: { key, label, subLabel, icon, endAdornment, selected, disabled, onClick, closeOnClick };
 // renderTrigger: ({ onClick, open }) => node.
@@ -15,7 +16,6 @@ function DropdownMenu({
     paperSx = {},
     anchorOrigin,
     transformOrigin,
-    closeOnScroll = false,
     stopPropagation = false,
     emptyText = 'No results',
 }) {
@@ -33,6 +33,7 @@ function DropdownMenu({
             event.preventDefault();
         }
         setAnchorEl(event.currentTarget);
+        setIsInstant(false);
         setOpen(true);
     };
 
@@ -53,13 +54,14 @@ function DropdownMenu({
         if (item.closeOnClick !== false) handleClose(event);
     };
 
-    useEffect(() => {
-        if (closeOnScroll && open) {
-            const onScroll = () => handleClose();
-            window.addEventListener('scroll', onScroll);
-            return () => window.removeEventListener('scroll', onScroll);
-        }
-    }, [closeOnScroll, open]);
+    const popoverActions = useRef(null);
+    // A menu fading out over a moving page looks stuck to the screen: closing by scroll is instant
+    const [isInstant, setIsInstant] = useState(false);
+    const handleScroll = () => {
+        setIsInstant(true);
+        handleClose();
+    };
+    useCloseOnScroll(open, handleScroll, () => popoverActions.current?.updatePosition());
 
     const filteredItems = useMemo(() => {
         if (!searchable || searchQuery.trim() === '') return items;
@@ -77,6 +79,8 @@ function DropdownMenu({
 
             {/* anchorEl stays until the closing animation ends. Long lists have a menu in every card, so closed ones aren't built. */}
             {(open || anchorEl) && <Menu
+                action={popoverActions}
+                transitionDuration={isInstant ? 0 : 'auto'}
                 anchorEl={anchorEl}
                 open={open}
                 onClose={handleClose}
@@ -94,6 +98,8 @@ function DropdownMenu({
                             boxShadow: 4,
                             bgcolor: 'bg.second',
                             color: 'text.main',
+                            // The end of a long menu doesn't scroll the page, which would close it
+                            overscrollBehavior: 'contain',
                             '& .MuiList-root': { p: 0 },
                             ...paperSx,
                         },
@@ -126,7 +132,7 @@ function DropdownMenu({
                     </Box>
                 )}
 
-                <Box sx={{ py: searchable ? 0 : 1, overflowY: 'auto', maxHeight: searchable ? 300 : undefined }}>
+                <Box sx={{ py: searchable ? 0 : 1, overflowY: 'auto', overscrollBehavior: searchable ? 'contain' : undefined, maxHeight: searchable ? 300 : undefined }}>
                     {filteredItems.length > 0 ? (
                         filteredItems.map((item) => (
                             item.divider ? (

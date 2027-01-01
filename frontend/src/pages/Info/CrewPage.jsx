@@ -13,6 +13,7 @@ import {
 import { tmdbImage, tmdbImageOrDefault } from '../../utils/tmdbImage'
 import { tmdbGet } from '../../utils/tmdbApi'
 import CenteredState from '../../components/CenteredState'
+import usePageTitle from '../../hooks/usePageTitle'
 
 
 function CrewPage() {
@@ -22,6 +23,7 @@ function CrewPage() {
 
     const [crew, setCrew] = useState(null)
     const [isLoading, setIsLoading] = useState(true)
+    usePageTitle(crew?.name)
 
 
     useEffect(() => {

@@ -37,7 +37,6 @@ function LanguageSelector() {
             searchPlaceholder="Search language..."
             filterItem={filterItem}
             emptyText="No languages found"
-            closeOnScroll
             items={items}
             renderTrigger={({ onClick }) => (
                 <IconButton

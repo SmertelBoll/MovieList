@@ -1,5 +1,7 @@
-import { Box, ButtonBase, Card, Chip, Collapse, Tooltip, Typography } from '@mui/material'
+import { Box, ButtonBase, Card, Chip, Collapse, Typography } from '@mui/material'
 import { useState } from 'react'
+import TapTooltip from '../../components/TapTooltip'
+import useHistoryState from '../../hooks/useHistoryState'
 import { useSelector } from 'react-redux'
 import { alertError } from '../../alerts'
 import { getTmdbLanguage } from '../../utils/languages'
@@ -74,11 +76,11 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
     const visibleParts = row.kind === 'collection' ? row.parts.filter((p) => !p.upcoming) : []
     const targetPart = row.kind === 'collection' ? visibleParts[0] || row.parts[0] : null
 
-    const [open, setOpen] = useState(false)
+    const [open, setOpen] = useHistoryState(`${row.key}:open`, false)
     // A set, not one value: seasons expand independently.
-    const [openSeasons, setOpenSeasons] = useState(() => new Set())
+    const [openSeasons, setOpenSeasons] = useHistoryState(`${row.key}:seasons`, () => new Set())
     // Keyed by TMDB season; a season of an alternative split can take episodes from several
-    const [episodesBySeason, setEpisodesBySeason] = useState({})
+    const [episodesBySeason, setEpisodesBySeason] = useHistoryState(`${row.key}:episodes`, {})
     const [loadingSeason, setLoadingSeason] = useState(null)
 
     const canEditEpisodes = row.kind === 'tv' && Boolean(row.mongoId)
@@ -548,9 +550,9 @@ function UpdateRow({ row, mutedMode = null, onMute, onUnmute, onMoviePlus, onMov
                                                                     </Typography>
                                                                 </Box>
                                                             ) : (
-                                                                <Tooltip title={`Saved ${row.copies} times — cannot mark`} arrow>
+                                                                <TapTooltip title={`Saved ${row.copies} times — cannot mark`} arrow>
                                                                     <LockIcon fontSize="small" sx={{ color: 'text.secondary', flexShrink: 0 }} />
-                                                                </Tooltip>
+                                                                </TapTooltip>
                                                             )}
                                                         </Box>
                                                     )

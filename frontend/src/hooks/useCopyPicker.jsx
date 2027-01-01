@@ -5,6 +5,7 @@ import MainButton from '../components/Buttons/MainButton'
 import { formatDateOnly } from '../utils/dates'
 import { getStatusLabel } from '../utils/status'
 import { formatRatingLabel } from '../utils/ratingSystem'
+import { sortCopies } from '../utils/repeats'
 
 const NO_LEVELS = []
 
@@ -51,7 +52,7 @@ function useCopyPicker() {
 
             <DialogContent sx={{ bgcolor: 'bg.second' }}>
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, pt: 2 }}>
-                    {(config?.copies || []).map((copy, index) => (
+                    {sortCopies(config?.copies || []).map((copy, index) => (
                         <ButtonBase
                             key={copy.mongoId}
                             onClick={() => settle(copy)}

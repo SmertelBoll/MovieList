@@ -25,7 +25,7 @@ function Header({ mode }) {
   const isChecking = useSelector((state) => state.auth.isChecking);
 
   const [isVisible, setIsVisible] = useState(true);
-  const [lastScrollY, setLastScrollY] = useState(0);
+  const lastScrollY = useRef(0);
 
   // The header is position: fixed, so content is offset by its real height, published as a CSS variable
   // (adapts when the header grows, e.g. on mobile).
@@ -46,13 +46,10 @@ function Header({ mode }) {
     const handleScroll = () => {
       const currentScrollY = window.scrollY;
 
-      if (currentScrollY < lastScrollY || currentScrollY < 100) {
-        setIsVisible(true);
-      } else {
-        setIsVisible(false);
-      }
-
-      setLastScrollY(currentScrollY);
+      // A finger resting on the screen moves the page by a pixel or two
+      if (currentScrollY >= 100 && Math.abs(currentScrollY - lastScrollY.current) < 5) return;
+      setIsVisible(currentScrollY < lastScrollY.current || currentScrollY < 100);
+      lastScrollY.current = currentScrollY;
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
@@ -60,7 +57,7 @@ function Header({ mode }) {
     return () => {
       window.removeEventListener('scroll', handleScroll);
     };
-  }, [lastScrollY]);
+  }, []);
 
   const onClickLogout = useLogout();
 

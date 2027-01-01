@@ -33,9 +33,11 @@ import { kvGet, kvSet } from './utils/idb'
 import { setSyncUser } from './utils/sync'
 import { syncAired } from './utils/airedSync'
 import { getTmdbLanguage } from './utils/languages'
+import useScrollRestoration from './hooks/useScrollRestoration'
 
 function App() {
   const dispatch = useDispatch();
+  useScrollRestoration();
 
   useEffect(() => {
     dispatch(fetchAuthMe())

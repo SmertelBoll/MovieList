@@ -6,6 +6,7 @@ import { selectSavedCopies } from '../redux/slices/SavedSlice'
 import { formatDateOnly } from '../utils/dates'
 import { getMainStatus, getStatusLabel } from '../utils/status'
 import StatusChip from './StatusChip'
+import RepeatMark from './RepeatMark'
 
 // Movie/tv page header: the status (click to change) and, on an entry page, links to the other entries (repeat
 // viewings). SavedPageLink leads to the entry from the TMDB page.
@@ -29,6 +30,7 @@ function SavedStatusBlock({ mediaType, tmdbId, title, currentId = null, onChange
         <Box sx={{ display: 'flex', gap: { xs: 1, sm: 2 }, flexWrap: 'wrap', alignItems: 'center', width: '100%', justifyContent: { xs: 'center', sm: 'flex-start' } }}>
             <Typography variant="body1">Status:</Typography>
             <StatusChip status={current?.status ?? getMainStatus(copies)} onChange={handleChange} size="medium" />
+            {current && <RepeatMark mediaType={mediaType} tmdbId={tmdbId} mongoId={current.mongoId} sx={{ color: 'overlay.onImage' }} />}
             {others.map((copy) => (
                 <Chip
                     key={copy.mongoId}

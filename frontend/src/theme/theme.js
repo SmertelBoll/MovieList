@@ -152,6 +152,11 @@ export const getTheme = (mode) =>
           }),
         },
       },
+      // On touch MUI counts a scroll that starts on the element as a press and shows the tooltip. HoldTooltip and
+      // TapTooltip handle touch properly.
+      MuiTooltip: {
+        defaultProps: { disableTouchListener: true },
+      },
       MuiTypography: {
         defaultProps: {
           // Custom variants without this map render as <span>: headings would lose both semantics and block
