@@ -26,7 +26,7 @@ function useStatusChange() {
         try {
             let res
             if (mediaType === 'tv' && status === STATUSES.WATCHED) {
-                const plan = await askWatched({ tmdbId, title, mongoIds: copies.map((c) => c.mongoId) })
+                const plan = await askWatched({ tmdbId, title, mongoId: copy.mongoId, mongoIds: copies.map((c) => c.mongoId) })
                 if (!plan) return null
                 res = await instance.patch(`/tv/${copy.mongoId}/watched`, plan)
             } else {

@@ -49,7 +49,7 @@ export const updateTvByMongoId = async (req, res) => {
     }
 
     const filter = { _id: req.params.mongoId, user: userId };
-    const before = await TvModel.findOne(filter, { dateAdded: 1 }).lean();
+    const before = await TvModel.findOne(filter, { status: 1, dateAdded: 1 }).lean();
     const item = await TvModel.findOneAndUpdate(
       filter,
       // Tags: omitted = unchanged, [] = clear.
@@ -62,6 +62,10 @@ export const updateTvByMongoId = async (req, res) => {
     const finalStatus = status
       ? await setTvStatus(userId, item.tmdbId, status, item._id, { dateBefore: before.dateAdded ?? null })
       : item.status;
+    // A changed status is logged by setTvStatus; a date alone is not
+    if (finalStatus === before.status) {
+      await logStatusChange("tv", before, { from: finalStatus, to: finalStatus, dateAfter: item.dateAdded });
+    }
 
     res.json({ success: true, results: { ...item.toObject(), status: finalStatus } });
   } catch (error) {
@@ -130,7 +134,9 @@ export const markTvWatched = async (req, res) => {
     }
 
     const copies = await TvModel.find({ user: userId, tmdbId: tv.tmdbId }).lean();
-    const handled = getHandledEpisodes(copies);
+    // A copy without episodes of its own is a separate viewing: what other copies have doesn't count
+    const own = getHandledEpisodes([tv]);
+    const handled = own.size ? getHandledEpisodes(copies) : own;
     const parsed = dateAdded ? new Date(dateAdded) : null;
     const watchDate = parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
     const list = (Array.isArray(seasons) ? seasons : [])

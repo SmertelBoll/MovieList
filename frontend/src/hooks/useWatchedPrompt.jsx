@@ -4,23 +4,28 @@ import { alertError } from '../alerts'
 import { loadAiredEpisodes } from '../utils/airedEpisodes'
 import { fetchSavedDoc } from '../utils/savedItems'
 
+const getHandled = (docs) => new Set(docs.flatMap((doc) => (doc.seasons || []).flatMap((s) => (s.episodes || [])
+    .filter((e) => e.watchedCount > 0 || e.skipped)
+    .map((e) => `${s.season}-${e.episode}`))))
+
 // "Watched" chosen for a series: asks whether to mark the unwatched released episodes. Returns [ask, dialog];
-// ask({ tmdbId, title, mongoIds }) -> { seasons, dateAdded } for PATCH /tv/:id/watched, or null if declined.
+// ask({ tmdbId, title, mongoId, mongoIds }) -> { seasons, dateAdded } for PATCH /tv/:id/watched, or null if declined.
+// mongoId: the entry being changed, null for a new one; mongoIds: all entries of the series.
 function useWatchedPrompt() {
     const [prompt, setPrompt] = useState(null)
     // Every card of a list has this dialog: it isn't built until first needed
     const isUsed = useRef(false)
     if (prompt) isUsed.current = true
 
-    const ask = useCallback(async ({ tmdbId, title, mongoIds = [] }) => {
+    const ask = useCallback(async ({ tmdbId, title, mongoId = null, mongoIds = [] }) => {
         try {
             const [seasons, docs] = await Promise.all([
                 loadAiredEpisodes(tmdbId),
                 Promise.all(mongoIds.map((id) => fetchSavedDoc('tv', id))),
             ])
-            const handled = new Set(docs.flatMap((doc) => (doc.seasons || []).flatMap((s) => (s.episodes || [])
-                .filter((e) => e.watchedCount > 0 || e.skipped)
-                .map((e) => `${s.season}-${e.episode}`))))
+            // An entry without episodes of its own is a separate viewing (same rule in markTvWatched on the server)
+            const own = getHandled(docs.filter((doc) => doc._id === mongoId))
+            const handled = own.size ? getHandled(docs) : own
             const total = seasons.reduce((sum, s) => sum + s.episodes.length, 0)
             const remaining = seasons.reduce((sum, s) => sum + s.episodes.filter((n) => !handled.has(`${s.season}-${n}`)).length, 0)
 

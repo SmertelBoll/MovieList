@@ -164,8 +164,8 @@ function ItemSaveDialog({
         setIsSaving(true);
         try {
             let plan = null;
-            if (mediaType === 'tv' && status === STATUSES.WATCHED && savedStatus !== STATUSES.WATCHED) {
-                plan = await askWatched({ tmdbId, title: itemTitle, mongoIds: copies.map((c) => c.mongoId) });
+            if (mediaType === 'tv' && status === STATUSES.WATCHED && (isAdd || savedStatus !== STATUSES.WATCHED)) {
+                plan = await askWatched({ tmdbId, title: itemTitle, mongoId: isAdd ? null : selectedItem._id, mongoIds: copies.map((c) => c.mongoId) });
                 if (!plan) return;
             }
 
@@ -173,7 +173,7 @@ function ItemSaveDialog({
             const res = isAdd
                 ? await instance.post(`/${mediaType}`, {
                     ...fields,
-                    status: plan ? savedStatus || STATUSES.PLANNED : status,
+                    status: plan ? STATUSES.PLANNED : status,
                     tmdbId,
                     tmdbTitle: itemTitle,
                     language,
