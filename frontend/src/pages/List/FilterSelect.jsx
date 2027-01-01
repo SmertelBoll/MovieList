@@ -3,7 +3,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import DropdownMenu from '../../components/_customMUI/DropdownMenu'
 
 // Multi-select filter. options: [{ value, label, count, icon }], nothing selected = no filter.
-function FilterSelect({ title, allLabel, Icon, options, selected, onChange }) {
+function FilterSelect({ title, allLabel, Icon, options, selected, onChange, searchable = false, searchPlaceholder }) {
     const toggle = (value) => onChange(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value])
     const selectedLabels = options.filter(({ value }) => selected.includes(value)).map(({ label }) => label)
     const text = selectedLabels.join(', ') || allLabel
@@ -26,6 +26,9 @@ function FilterSelect({ title, allLabel, Icon, options, selected, onChange }) {
         <DropdownMenu
             width={220}
             items={items}
+            searchable={searchable}
+            searchPlaceholder={searchPlaceholder}
+            searchAutoFocus={false}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
             transformOrigin={{ vertical: 'top', horizontal: 'left' }}
             renderTrigger={({ onClick, open }) => (

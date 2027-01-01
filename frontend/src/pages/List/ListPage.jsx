@@ -12,6 +12,7 @@ import useStatusOrder from '../../hooks/useStatusOrder'
 import { selectIsAuth } from '../../redux/slices/AuthSlice'
 import { NO_TAG, setCustomTypes } from '../../redux/slices/ConfigSlice'
 import { getStatusLabel } from '../../utils/status'
+import { TAG_SEARCH_MIN } from '../../utils/tags'
 import FilterSelect from './FilterSelect'
 
 // Everything the user saved, filtered by status and/or tag. Statuses live in the URL, tags are shared with the filter in
@@ -82,6 +83,8 @@ function ListPage() {
                     allLabel="All tags"
                     Icon={LocalOfferIcon}
                     selected={customTypes}
+                    searchable={userTags.length > TAG_SEARCH_MIN}
+                    searchPlaceholder="Search tags..."
                     onChange={(tags) => dispatch(setCustomTypes(tags))}
                     options={[...userTags, NO_TAG].map((tag) => ({
                         value: tag,

@@ -11,6 +11,8 @@ function DropdownMenu({
     items = [],
     searchable = false,
     searchPlaceholder = 'Search...',
+    // Off where the list is usually just tapped: on a phone the focus opens the keyboard over it
+    searchAutoFocus = true,
     filterItem,
     width = 200,
     paperSx = {},
@@ -115,7 +117,7 @@ function DropdownMenu({
                                 placeholder={searchPlaceholder}
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                autoFocus
+                                autoFocus={searchAutoFocus}
                                 slotProps={{
                                     input: {
                                         startAdornment: (

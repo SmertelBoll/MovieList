@@ -8,6 +8,7 @@ import MovieIcon from '@mui/icons-material/Movie';
 import TvIcon from '@mui/icons-material/Tv';
 import CheckIcon from '@mui/icons-material/Check';
 import DropdownMenu from '../_customMUI/DropdownMenu';
+import { TAG_SEARCH_MIN } from '../../utils/tags';
 
 const TMDB_TYPES = [
     { name: 'All', codes: ['movie', 'tv'], Icon: TuneIcon },
@@ -35,6 +36,7 @@ function TypeTMDBSelector() {
     }, [isSavedPage, customTypes.length, dispatch]);
 
     const showCustomTypes = isSavedPage && userTypes.length > 0;
+    const hasTagSearch = showCustomTypes && userTypes.length > TAG_SEARCH_MIN;
     const activeCustomTypes = isSavedPage ? customTypes : [];
 
     const isActive = (codes) =>
@@ -83,7 +85,10 @@ function TypeTMDBSelector() {
 
     return (
         <DropdownMenu
-            width={160}
+            width={hasTagSearch ? 220 : 160}
+            searchable={hasTagSearch}
+            searchPlaceholder="Search tags..."
+            searchAutoFocus={false}
             items={items}
             renderTrigger={({ onClick }) => (
                 <IconButton
