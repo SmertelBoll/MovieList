@@ -165,7 +165,13 @@ function ItemSaveDialog({
         try {
             let plan = null;
             if (mediaType === 'tv' && status === STATUSES.WATCHED && (isAdd || savedStatus !== STATUSES.WATCHED)) {
-                plan = await askWatched({ tmdbId, title: itemTitle, mongoId: isAdd ? null : selectedItem._id, mongoIds: copies.map((c) => c.mongoId) });
+                plan = await askWatched({
+                    tmdbId,
+                    title: itemTitle,
+                    mongoId: isAdd ? null : selectedItem._id,
+                    mongoIds: copies.map((c) => c.mongoId),
+                    defaultDate: selectedDate,
+                });
                 if (!plan) return;
             }
 

@@ -9,7 +9,7 @@ const getHandled = (docs) => new Set(docs.flatMap((doc) => (doc.seasons || []).f
     .map((e) => `${s.season}-${e.episode}`))))
 
 // "Watched" chosen for a series: asks whether to mark the unwatched released episodes. Returns [ask, dialog];
-// ask({ tmdbId, title, mongoId, mongoIds }) -> { seasons, dateAdded } for PATCH /tv/:id/watched, or null if declined.
+// ask({ tmdbId, title, mongoId, mongoIds, defaultDate }) -> { seasons, dateAdded } for PATCH /tv/:id/watched, or null if declined.
 // mongoId: the entry being changed, null for a new one; mongoIds: all entries of the series.
 function useWatchedPrompt() {
     const [prompt, setPrompt] = useState(null)
@@ -17,7 +17,7 @@ function useWatchedPrompt() {
     const isUsed = useRef(false)
     if (prompt) isUsed.current = true
 
-    const ask = useCallback(async ({ tmdbId, title, mongoId = null, mongoIds = [] }) => {
+    const ask = useCallback(async ({ tmdbId, title, mongoId = null, mongoIds = [], defaultDate }) => {
         try {
             const [seasons, docs] = await Promise.all([
                 loadAiredEpisodes(tmdbId),
@@ -34,7 +34,7 @@ function useWatchedPrompt() {
                 return null
             }
             if (!remaining) return { seasons, dateAdded: null }
-            return await new Promise((resolve) => setPrompt({ title, remaining, seasons, resolve }))
+            return await new Promise((resolve) => setPrompt({ title, remaining, seasons, defaultDate, resolve }))
         } catch (err) {
             console.warn(err)
             alertError(err, 'Failed to load episodes', 'Try again in a moment')
@@ -54,6 +54,7 @@ function useWatchedPrompt() {
             description={prompt
                 ? `${prompt.remaining} released ${prompt.remaining === 1 ? 'episode is' : 'episodes are'} not watched yet. Mark ${prompt.remaining === 1 ? 'it' : 'them'} as watched? Choose the date.`
                 : ''}
+            defaultDate={prompt?.defaultDate}
             onClose={() => settle(null)}
             onConfirm={(dateAdded) => settle({ seasons: prompt.seasons, dateAdded })}
         />

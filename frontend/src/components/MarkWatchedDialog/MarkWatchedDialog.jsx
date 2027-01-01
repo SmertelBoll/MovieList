@@ -4,13 +4,13 @@ import MainButton from '../Buttons/MainButton'
 import { toDateOnlyISO } from '../../utils/dates'
 import DateField from '../DateField'
 
-// Bulk "watched" dialog (whole season): asks the watch date for all marked episodes (default today, can be cleared).
-// onConfirm(dateAdded)
-function MarkWatchedDialog({ open, title, description, onClose, onConfirm }) {
+// Bulk "watched" dialog (whole season): asks the watch date for all marked episodes (can be cleared).
+// defaultDate: omitted = today, null = no date. onConfirm(dateAdded)
+function MarkWatchedDialog({ open, title, description, defaultDate, onClose, onConfirm }) {
     const [date, setDate] = useState(new Date())
     useEffect(() => {
-        if (open) setDate(new Date())
-    }, [open])
+        if (open) setDate(defaultDate === undefined ? new Date() : defaultDate)
+    }, [open, defaultDate])
 
     return (
         <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
