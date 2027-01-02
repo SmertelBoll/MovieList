@@ -290,7 +290,7 @@ function StatsPage() {
                         key: value, label: String(value), selected: value === selectedYear, onClick: () => setYear(value),
                     }))}
                     renderTrigger={({ onClick }) => (
-                        <SecondaryButton onClick={onClick} aria-label={`Year: ${selectedYear}`}>
+                        <SecondaryButton onClick={onClick} aria-label={`Year: ${selectedYear}`} sx={{ pr: 1 }}>
                             {selectedYear}<ArrowDropDownIcon />
                         </SecondaryButton>
                     )}
